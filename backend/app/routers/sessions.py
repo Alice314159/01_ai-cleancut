@@ -1,4 +1,7 @@
 from app.models import RenderTranscriptionJob
+import asyncio
+import json
+import subprocess
 import os
 import shutil
 
@@ -8,16 +11,20 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import config
 from app.db import get_db
 from app.models import (
     AudioQualityReport,
     AudioVersion,
     EditDecision,
+    EditHistory,
     EnhancementJob,
     LiveSignal,
     QualityEvent,
     RecordingSession,
     RenderOutput,
+    SessionDraft,
+    VoiceGenerationJob,
     RoleAssignment,
     TranscriptToken,
     TranscriptionJob,
@@ -34,13 +41,13 @@ from app.schemas import (
     UpdateSessionIn,
     WarningOut,
 )
-from app.services import audio_analysis, storage, stub_pipeline, transcription
+from app.services import audio_analysis, storage, stub_pipeline, transcription, empty_sessions
 from app.routers.recording_ws import stop_recording
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
-# 本地单人工具，不需要精细限流；只是防止误传一个几个 GB 的视频文件占满磁盘/长时间占用 ffmpeg。
-MAX_IMPORT_BYTES = 300 * 1024 * 1024
+# Configurable desktop upload budget; data is written in 1 MiB chunks.
+MAX_IMPORT_BYTES = config.MAX_IMPORT_BYTES
 
 
 def _get_session_or_404(db: Session, session_id: str) -> RecordingSession:
@@ -67,8 +74,57 @@ def create_session(body: CreateSessionIn, db: Session = Depends(get_db)):
 
 @router.get("", response_model=list[RecordingSessionListItemOut])
 def list_sessions(db: Session = Depends(get_db)):
-    sessions = db.query(RecordingSession).order_by(RecordingSession.id.desc()).all()
-    return sessions
+    sessions = db.query(RecordingSession).order_by(RecordingSession.created_at_ns.desc(), RecordingSession.id.desc()).all()
+    from app.services import rendering
+    from app.services.session_titles import display_title
+    drafts_by_session = {}
+    for draft in db.query(SessionDraft).all():
+        drafts_by_session.setdefault(draft.session_id, []).append(draft)
+    jobs_by_session = {}
+    for job in db.query(VoiceGenerationJob).order_by(VoiceGenerationJob.created_at_ns.desc()).all():
+        jobs_by_session.setdefault(job.session_id, []).append(job)
+    draft_sessions = set(drafts_by_session)
+    latest_asr = {}
+    for job in db.query(TranscriptionJob).order_by(TranscriptionJob.created_at_ns, TranscriptionJob.id).all():
+        latest_asr[job.session_id] = job
+    latest = {}
+    for output in db.query(RenderOutput).order_by(RenderOutput.id).all():
+        latest[output.session_id] = output
+    result = []
+    content_ids = empty_sessions.content_session_ids(db)
+    for session in sessions:
+        if empty_sessions.is_empty(session, content_ids):
+            continue
+        item = RecordingSessionListItemOut.model_validate(session)
+        output = latest.get(session.id)
+        asr = latest_asr.get(session.id)
+        item.title = display_title(session, drafts_by_session.get(session.id, []), jobs_by_session.get(session.id, []))
+        item.empty_draft = empty_sessions.is_cleanup_draft(db, session) if session.total_duration_ms == 0 else False
+        item.transcription = {"status": asr.status, "progress": asr.progress, "errorMessage": asr.error_message} if asr else None
+        item.has_voice_draft = session.id in draft_sessions
+        item.has_render = output is not None
+        item.render_stale = rendering.is_stale(db, output) if output else False
+        result.append(item)
+    return result
+
+
+from pydantic import BaseModel, Field
+
+class CleanupDraftsIn(BaseModel):
+    ids: list[str] = Field(max_length=100)
+
+
+@router.post('/cleanup-empty-drafts')
+def cleanup_empty_drafts(body: CleanupDraftsIn, db: Session = Depends(get_db)):
+    removed, skipped = [], []
+    for session_id in dict.fromkeys(body.ids):
+        (removed if empty_sessions.cleanup_draft(db, session_id) else skipped).append(session_id)
+    return {'removed': removed, 'skipped': skipped}
+
+
+@router.post('/{session_id}/discard-empty')
+def discard_empty_session(session_id: str, db: Session = Depends(get_db)):
+    return {'discarded': empty_sessions.discard(db, session_id)}
 
 
 @router.get("/{session_id}", response_model=RecordingSessionOut)
@@ -133,6 +189,15 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
     ).first():
         db.rollback()
         raise HTTPException(status_code=409, detail="成片正在转写，请等待完成再删除")
+    if db.query(VoiceGenerationJob.id).filter_by(session_id=session_id).filter(VoiceGenerationJob.status.in_(("QUEUED", "GENERATING"))).first():
+        db.rollback()
+        raise HTTPException(status_code=409, detail="声音生成任务进行中，请等待完成再删除")
+    if db.query(VoiceGenerationJob.id).filter_by(session_id=session_id).filter(
+        VoiceGenerationJob.verification['status'].as_string().in_(("QUEUED", "RUNNING"))
+    ).first():
+        db.rollback()
+        raise HTTPException(status_code=409, detail="配音正在核对，请等待完成再删除")
+    db.query(VoiceGenerationJob).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(RenderTranscriptionJob).filter_by(session_id=session_id).delete(synchronize_session=False)
     job_ids = [row[0] for row in db.query(EnhancementJob.id).filter_by(session_id=session_id).all()]
     if job_ids:
@@ -141,6 +206,7 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
     db.query(TranscriptToken).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(RenderOutput).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(TranscriptionJob).filter_by(session_id=session_id).delete(synchronize_session=False)
+    db.query(EditHistory).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(EditDecision).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(EnhancementJob).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(AudioQualityReport).filter_by(session_id=session_id).delete(synchronize_session=False)
@@ -148,6 +214,7 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
     db.query(LiveSignal).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(QualityEvent).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(AudioVersion).filter_by(session_id=session_id).delete(synchronize_session=False)
+    db.query(SessionDraft).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.delete(session)
     db.commit()
     shutil.rmtree(storage.session_dir(session_id), ignore_errors=True)
@@ -202,7 +269,7 @@ async def import_audio(session_id: str, file: UploadFile = File(...), db: Sessio
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_IMPORT_BYTES:
-                    raise HTTPException(status_code=413, detail="音频文件超过导入大小上限（300MB）")
+                    raise HTTPException(status_code=413, detail=f"音频或视频超过导入大小上限（{MAX_IMPORT_BYTES // (1024 * 1024)} MiB）")
                 f.write(chunk)
         if size == 0:
             raise HTTPException(status_code=422, detail="上传的文件为空")
@@ -217,6 +284,16 @@ async def import_audio(session_id: str, file: UploadFile = File(...), db: Sessio
         raise
 
     os.replace(temp_path, final_path)
+
+    metadata = {"filename": (file.filename or "未命名素材").replace("\\", "/").split("/")[-1], "sizeBytes": size, "hasVideo": bool(file.content_type and file.content_type.startswith("video/"))}
+    try:
+        probe = await asyncio.to_thread(subprocess.run, ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", str(final_path)], capture_output=True, timeout=15)
+        streams = json.loads(probe.stdout).get("streams", []) if probe.returncode == 0 else []
+        if streams:
+            metadata.update(hasVideo=True, width=streams[0].get("width"), height=streams[0].get("height"), videoCodec=streams[0].get("codec_name"))
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        pass
+    session.original_media = metadata
 
     try:
         sample_rate, channels = audio_analysis.probe_format(final_path)
@@ -317,5 +394,24 @@ def get_waveform(session_id: str, buckets: int = Query(default=200, ge=1, le=200
 def _to_session_out(db: Session, session: RecordingSession) -> RecordingSessionOut:
     warnings = db.query(WarningModel).filter_by(session_id=session.id, scope="session").all()
     data = RecordingSessionOut.model_validate(session)
+    from app.services.session_titles import GENERIC, display_title
+    if session.capture_mode == 'script' and session.title in GENERIC:
+        data.title = display_title(session, db.query(SessionDraft).filter_by(session_id=session.id).all(),
+            db.query(VoiceGenerationJob).filter_by(session_id=session.id).order_by(VoiceGenerationJob.created_at_ns.desc()).all())
     data.warnings = [WarningOut.model_validate(w) for w in warnings]
     return data
+
+
+@router.get("/{session_id}/original")
+def original_media(session_id: str, download: bool = False, db: Session = Depends(get_db)):
+    session = _get_session_or_404(db, session_id)
+    path = Path(storage.raw_chunk_path(session_id))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="原始素材文件不可用")
+    metadata = session.original_media or {}
+    name = metadata.get("filename") or ("original.mp4" if session.mime_type.startswith("video/") else "original.webm")
+    import mimetypes
+    mime = mimetypes.guess_type(name)[0] or session.mime_type.split(";")[0]
+    if not mime.startswith(("audio/", "video/")):
+        mime = "application/octet-stream"
+    return FileResponse(path, media_type=mime, filename=name, content_disposition_type="attachment" if download else "inline")

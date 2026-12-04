@@ -1,5 +1,11 @@
 import type {
   RenderTranscript,
+  DialoguePlan,
+  DialogueJob,
+  RoleVoice,
+  VoiceModel,
+  VoiceOptions,
+  VoiceJob,
   AudioQualityReport,
   AudioVersion,
   DenoiseMode,
@@ -15,7 +21,8 @@ import type {
 /**
  * 后端地址。开发时后端默认跑在 8001；部署时通过 VITE_API_BASE 覆盖。
  */
-export const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8001'
+const mobileBackend = typeof window !== 'undefined' && typeof window.__CLEANCUT_API_BASE__ === 'string' ? window.__CLEANCUT_API_BASE__ : undefined
+export const API_BASE = mobileBackend ?? import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8001'
 export const WS_BASE = API_BASE.replace(/^http/, 'ws')
 
 /** SessionsPage 用的精简会话视图，对应后端 RecordingSessionListItemOut。 */
@@ -23,7 +30,7 @@ export type SessionListItem = {
   id: string
   title: string
   projectId: string
-  captureMode: 'batch' | 'live'
+  captureMode: 'batch' | 'live' | 'script'
   captureStatus: string
   localPersistenceStatus: string
   uploadStatus: string
@@ -31,6 +38,14 @@ export type SessionListItem = {
   liveAnalysisStatus: string
   processingStatus: string
   totalDurationMs: number
+  originalMedia?: { filename: string; sizeBytes: number; hasVideo: boolean } | null
+  transcription?: { status: string; progress: number; errorMessage?: string | null } | null
+  createdAt?: string | null
+  lastEditedAt?: string | null
+  emptyDraft?: boolean
+  hasVoiceDraft?: boolean
+  hasRender?: boolean
+  renderStale?: boolean
 }
 
 /** 会话详情，对应后端 RecordingSessionOut。 */
@@ -38,7 +53,7 @@ export type SessionDetail = {
   id: string
   title: string
   projectId: string
-  captureMode: 'batch' | 'live'
+  captureMode: 'batch' | 'live' | 'script'
   analysisLocality: 'local'
   captureStatus: string
   localPersistenceStatus: string
@@ -49,6 +64,7 @@ export type SessionDetail = {
   deviceLabel: string
   actualSampleRate: number
   channelCount: number
+  originalMedia?: { filename: string; sizeBytes: number; hasVideo: boolean; width?: number; height?: number; videoCodec?: string } | null
   mimeType: string
   lookbackWindowMs: number
   committedDurationMs: number
@@ -116,12 +132,85 @@ async function requestOrNull<T>(path: string): Promise<T | null> {
   }
 }
 
+export type EditHistoryStatus = { canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null }
+
 export const api = {
-  createSession(body: { title?: string; captureMode?: 'batch' | 'live'; deviceLabel?: string; projectId?: string }) {
+  planDialogue(text: string, paragraphPauseMs: number) {
+    return request<DialoguePlan>('/api/dialogue/plan', { method: 'POST', body: JSON.stringify({ text, paragraphPauseMs }) })
+  },
+  dialogueJobs(sessionId: string) { return request<DialogueJob[]>(`/api/sessions/${sessionId}/dialogue-jobs`) },
+  generateDialogue(sessionId: string, text: string, paragraphPauseMs: number, roles: Record<string, RoleVoice>, order: string[], files: Record<string, File>) {
+    const form = new FormData()
+    form.append('options', JSON.stringify({ text, paragraphPauseMs, roles, confirmed: true }))
+    order.forEach(name => {if(!roles[name].voice_profile_id)form.append('files', files[name])})
+    return request<DialogueJob>(`/api/sessions/${sessionId}/dialogue-jobs`, { method: 'POST', body: form })
+  },
+  regenerateDialogue(sessionId: string, jobId: string, index: number, text: string, style: string, speed: number) {
+    return request<DialogueJob>(`/api/sessions/${sessionId}/dialogue-jobs/${jobId}/regenerate`, {
+      method: 'POST', body: JSON.stringify({ index, text, style, speed }),
+    })
+  },
+  dialogueExportUrl(sessionId: string, jobId: string, format: 'srt' | 'zip') {
+    return `${API_BASE}/api/sessions/${sessionId}/dialogue-jobs/${jobId}/export?format=${format}`
+  },
+  planVoiceScript(text: string, paragraphPauseMs: number) {
+    return request<{ parts: { text?: string; pause_ms?: number }[]; totalSegments: number; pauseMs: number }>('/api/voice-script/plan', {
+      method: 'POST', body: JSON.stringify({ text, paragraphPauseMs }),
+    })
+  },
+  async voiceAudio(sessionId: string, versionId: string) {
+    const response = await fetch(`${API_BASE}/api/sessions/${sessionId}/versions/${versionId}/audio`)
+    if (!response.ok) throw new Error('配音音频读取失败，请重新打开候选后重试')
+    return response.blob()
+  },
+  voiceModels() { return request<VoiceModel[]>('/api/voice-models') },
+  cleanupEmptyDrafts(ids:string[]) { return request<{removed:string[];skipped:string[]}>(`/api/sessions/cleanup-empty-drafts`,{method:'POST',body:JSON.stringify({ids})}) },
+  voiceStudioMode(sessionId:string) { return request<{mode:'single'|'dialogue'}>(`/api/sessions/${sessionId}/voice-studio`) },
+  saveVoiceStudioMode(sessionId:string,mode:'single'|'dialogue') { return request(`/api/sessions/${sessionId}/voice-studio`,{method:'PUT',body:JSON.stringify({mode})}) },
+  updateVoiceCandidate(sessionId:string,jobId:string,metadata:{name?:string;final?:boolean;ignored_index?:number;ignored?:boolean}) {
+    return request(`/api/sessions/${sessionId}/voice-jobs/${jobId}`,{method:'PATCH',body:JSON.stringify(metadata)})
+  },
+  deleteVoiceCandidate(sessionId:string,jobId:string) {
+    return request<void>(`/api/sessions/${sessionId}/voice-jobs/${jobId}`,{method:'DELETE'})
+  },
+  controlVoiceJob(sessionId: string, jobId: string, action: 'stop' | 'resume') {
+    return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/${action}`, {method:'POST'})
+  },
+  voiceSentenceUrl(sessionId: string, jobId: string, index: number) {
+    return `${API_BASE}/api/sessions/${sessionId}/voice-jobs/${jobId}/sentences/${index}/audio`
+  },
+  voiceJobs(sessionId: string) { return request<VoiceJob[]>(`/api/sessions/${sessionId}/voice-jobs`) },
+  verifyVoice(sessionId: string, jobId: string) {
+    return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/verify`, { method: 'POST' })
+  },
+  regenerateVoice(sessionId: string, jobId: string, index: number, text: string) {
+    return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/regenerate`, {
+      method: 'POST', body: JSON.stringify({ index, text }),
+    })
+  },
+  generateVoice(sessionId: string, file: File | null, options: VoiceOptions) {
+    const form = new FormData(); if(file && !options.voice_profile_id)form.append('file', file); form.append('options', JSON.stringify(options))
+    return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs`, { method: 'POST', body: form })
+  },
+  applyVoice(sessionId: string, jobId: string, startMs: number, endMs: number, sourceVersionId: string, decisions: EditDecision[]) {
+    return request<EditDecision>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/apply`, { method: 'POST', body: JSON.stringify({
+      startMs, endMs, sourceVersionId, expectedRevisions: Object.fromEntries(decisions.map((d) => [d.id, d.revision ?? 0])),
+    }) })
+  },
+  getHistory(sessionId: string) { return request<EditHistoryStatus>(`/api/sessions/${sessionId}/history`) },
+  restoreHistory(sessionId: string, direction: 'undo' | 'redo', decisions: EditDecision[]) {
+    return request<EditDecision[]>(`/api/sessions/${sessionId}/history/${direction}`, {
+      method: 'POST', body: JSON.stringify({ expectedRevisions: Object.fromEntries(decisions.map((d) => [d.id, d.revision ?? 0])) }),
+    })
+  },
+  createSession(body: { title?: string; captureMode?: 'batch' | 'live' | 'script'; deviceLabel?: string; projectId?: string }) {
     return request<SessionDetail>('/api/sessions', { method: 'POST', body: JSON.stringify(body) })
   },
   listSessions() {
     return request<SessionListItem[]>('/api/sessions')
+  },
+  discardEmptySession(id: string) {
+    return request<{ discarded: boolean }>(`/api/sessions/${id}/discard-empty`, { method: 'POST' })
   },
   getSession(id: string) {
     return request<SessionDetail>(`/api/sessions/${id}`)

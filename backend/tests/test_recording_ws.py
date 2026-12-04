@@ -162,3 +162,34 @@ def test_http_stop_and_ws_stop_do_not_duplicate_analysis(ws_client, isolated_bac
         assert wait_for_finalized(isolated_backend, session_id) == "FINALIZED"
     with isolated_backend() as db:
         assert db.query(AudioVersion).count() == 1
+
+
+def test_sequenced_upload_acknowledges_written_chunks_and_final_count(ws_client, isolated_backend, clean_webm_file):
+    sid = _create_session(isolated_backend)
+    payload = clean_webm_file.read_bytes()
+    with ws_client.websocket_connect(f'/ws/recording/{sid}') as ws:
+        ws.send_json({'type': 'control', 'action': 'start', 'protocolVersion': 2})
+        assert ws.receive_json()['status'] == 'RECORDING'
+        ws.send_json({'type': 'chunk', 'sequence': 0, 'size': len(payload)})
+        ws.send_bytes(payload)
+        assert ws.receive_json() == {'type': 'chunk_ack', 'sequence': 0, 'receivedBytes': len(payload)}
+        assert open(storage.raw_chunk_path(sid), 'rb').read() == payload
+        ws.send_json({'type': 'control', 'action': 'stop', 'chunkCount': 2, 'totalBytes': len(payload)})
+        assert ws.receive_json()['code'] == 'incomplete_upload'
+        ws.send_json({'type': 'control', 'action': 'stop', 'chunkCount': 1, 'totalBytes': len(payload)})
+        assert ws.receive_json() == {'type': 'capture_saved', 'chunkCount': 1, 'totalBytes': len(payload)}
+        while ws.receive_json().get('stage') != 'finalized':
+            pass
+    assert wait_for_finalized(isolated_backend, sid) == 'FINALIZED'
+
+
+def test_sequenced_upload_rejects_out_of_order_bytes(ws_client, isolated_backend):
+    sid = _create_session(isolated_backend)
+    with ws_client.websocket_connect(f'/ws/recording/{sid}') as ws:
+        ws.send_json({'type': 'control', 'action': 'start', 'protocolVersion': 2})
+        assert ws.receive_json()['status'] == 'RECORDING'
+        ws.send_json({'type': 'chunk', 'sequence': 1, 'size': 3})
+        ws.send_bytes(b'bad')
+        assert ws.receive_json()['code'] == 'chunk_sequence_mismatch'
+        from pathlib import Path
+        assert not Path(storage.raw_chunk_path(sid)).exists()

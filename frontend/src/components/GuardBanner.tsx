@@ -1,3 +1,4 @@
+import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import type { QualityEvent } from '../types/api'
 import { tc } from '../lib/format'
 
@@ -8,6 +9,7 @@ import { tc } from '../lib/format'
  * 打断创作者比漏一次提示的代价更大。
  */
 export function GuardBanner({ event }: { event: QualityEvent }) {
+  useLocale()
   const isWarning = event.severity === 'warning'
   return (
     <div
@@ -15,9 +17,9 @@ export function GuardBanner({ event }: { event: QualityEvent }) {
       role={isWarning ? 'alert' : 'status'}
       aria-live={isWarning ? 'assertive' : 'polite'}
     >
-      <span className="guard__lv">{isWarning ? '警告' : '提醒'}</span>
+      <span className="guard__lv">{isWarning ? uiText("警告") : uiText("提醒")}</span>
       <div className="guard__body">
-        <p className="guard__msg">{event.message}</p>
+        <p className="guard__msg">{uiLabel(event.message)}</p>
         <p className="guard__meta">
           {tc(event.clientTimestampMs)}
           {event.metrics

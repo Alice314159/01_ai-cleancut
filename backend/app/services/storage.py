@@ -3,6 +3,8 @@
 按版本类型命名，方便调试时直接用文件管理器看文件。
 """
 import aiofiles
+import asyncio
+import os
 
 from app import config
 
@@ -26,3 +28,5 @@ async def append_chunk(session_id: str, chunk: bytes) -> None:
     path = raw_chunk_path(session_id)
     async with aiofiles.open(path, "ab") as f:
         await f.write(chunk)
+        await f.flush()
+        await asyncio.to_thread(os.fsync, f.fileno())

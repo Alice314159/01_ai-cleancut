@@ -1,4 +1,5 @@
 from pydantic import field_serializer
+from typing import Literal
 
 from app.schemas.common import CamelModel, WarningOut
 
@@ -56,6 +57,7 @@ class RecordingSessionOut(PersistenceStatusOut, AnalysisLocalityOut):
     device_label: str
     actual_sample_rate: int
     channel_count: int
+    original_media: dict | None = None
     mime_type: str
     lookback_window_ms: int
     committed_duration_ms: int
@@ -78,11 +80,19 @@ class RecordingSessionListItemOut(PersistenceStatusOut):
     live_analysis_status: str
     processing_status: str
     total_duration_ms: int
+    original_media: dict | None = None
+    transcription: dict | None = None
+    created_at: str | None = None
+    last_edited_at: str | None = None
+    empty_draft: bool = False
+    has_voice_draft: bool = False
+    has_render: bool = False
+    render_stale: bool = False
 
 
 class CreateSessionIn(CamelModel):
     project_id: str = "proj_default"
-    capture_mode: str = "live"  # batch | live
+    capture_mode: Literal["batch", "live", "script"] = "live"
     analysis_locality: str = "local"
     device_label: str = ""
     title: str = "未命名录制"

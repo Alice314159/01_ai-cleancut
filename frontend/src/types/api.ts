@@ -4,7 +4,7 @@
  */
 
 export type ClientPlatform = 'web' | 'ios' | 'android' | 'desktop'
-export type CaptureMode = 'batch' | 'live'
+export type CaptureMode = 'batch' | 'live' | 'script'
 export type AnalysisLocality = 'local'
 
 export type ContentType =
@@ -27,6 +27,7 @@ export type AudioRole =
 export type Determinism = 'deterministic' | 'version_stable' | 'non_reproducible'
 
 export type VersionType =
+  | 'voice'
   | 'original'
   | 'normalized'
   | 'stream_normalized'
@@ -230,6 +231,7 @@ export interface TranscriptToken {
 }
 
 export interface RenderOutput {
+  timeline?: { output_start_frame: number; output_end_frame: number; source_start_frame: number; source_end_frame: number; kind: 'original' | 'replacement'; sample_rate: number }[] | null
   transcriptionJob?: TranscriptionJob | null
   transcriptReady?: boolean
   hasReplacements?: boolean
@@ -256,4 +258,57 @@ export interface RenderTranscript {
   job: TranscriptionJob | null
   transcriptJobId: string | null
   tokens: { text: string; startMs: number; endMs: number }[]
+}
+
+export interface VoiceModel {
+  configurationIssues?: string[]
+  environmentPrefix?: string
+  id: string; name: string; style: boolean; speed: boolean; referenceText: boolean; configured: boolean; note: string
+}
+export interface VoiceOptions {
+  ignored_review_indexes?:number[]; candidate_name?:string; candidate_final?:boolean
+  segments?: VoiceSegment[]; parent_job_id?: string; regenerated_index?: number
+  voice_profile_id?: string | null
+  long_form?: boolean; paragraph_pause_ms?: number
+  model: string; text: string; reference_text: string; language: 'auto' | 'zh' | 'en'; style: string; speed: number; emotion_strength: number
+}
+export interface VoiceJob {
+  readySegments?: {index:number;ordinal:number;text:string;role?:string;durationMs:number}[]
+  canResume?: boolean; stopRequested?: boolean
+  referenceCheck?: ReferenceQuality | null; verification?: VoiceVerification | null
+  phase?: string; elapsedSeconds?: number | null; etaSeconds?: number | null; currentSegment?: number; currentText?: string | null; lastUpdateSeconds?: number | null
+  id: string; sessionId: string; model: string; status: 'QUEUED' | 'GENERATING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  progress: number; completedSegments: number; totalSegments: number
+  resultDurationMs: number | null
+  options: VoiceOptions; resultVersionId: string | null; errorMessage: string | null
+}
+
+export interface RoleVoice {
+  voice_profile_id?: string | null
+  model: string; reference_text: string; language: 'auto' | 'zh' | 'en'; style: string; speed: number; emotion_strength: number
+}
+export interface DialoguePlan {
+  roles: string[]; warnings: string[]; parts: { text?: string; role?: string; index?: number; pause_ms?: number }[]
+}
+export interface DialogueSegment {
+  index: number; role: string; text: string; model: string; style: string; speed: number
+  startMs: number; endMs: number; durationMs: number; audioVersionId: string
+}
+export interface DialogueJob extends Omit<VoiceJob, 'options'> {
+  options: { ignored_review_indexes?:number[]; candidate_name?:string; candidate_final?:boolean; regenerated_index?:number; kind: 'dialogue'; text: string; roles: Record<string, RoleVoice>; segments?: DialogueSegment[]; parent_job_id?: string }
+}
+
+export interface ReferenceQuality {
+  level: 'pass' | 'warning' | 'unusable'; durationSeconds: number; activeSeconds: number
+  rmsDbfs: number; clippingRatio: number; messages: string[]; limitations: string
+}
+export interface VoiceSegment {
+  index: number; text: string; audioVersionId: string; startMs: number; endMs: number
+}
+export interface VoiceVerification {
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'UNAVAILABLE'
+  runId?: string; errorCode?: string; failedSegments?: number; resultsFromPreviousCheck?: boolean
+  message: string; disclaimer: string; completed?: number; total?: number; issueCount?: number
+  segments?: (Omit<VoiceSegment, 'text'> & { text?: string; expected: string; recognized: string; matches: boolean; issueCount: number; errorCode?: string; errorMessage?: string
+    issues: { kind: string; expected: string; recognized: string }[] })[]
 }

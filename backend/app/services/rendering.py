@@ -1,4 +1,5 @@
 """Render accepted cuts from an uncut source, preserving its rate and channels."""
+from app import config
 from dataclasses import dataclass
 import hashlib
 import json
@@ -104,6 +105,20 @@ class RenderedAudio:
     sample_rate: int
     sample_count: int
     removed_duration_ms: int
+    timeline: list[dict] | None = None
+
+
+def timeline_for_pieces(pieces, rate):
+    """Sample-exact output offsets; replacement spans retain their original source range."""
+    cursor = 0
+    timeline = []
+    for start, end, original_start, original_end, replacement in pieces:
+        length = end - start
+        timeline.append(dict(output_start_frame=cursor, output_end_frame=cursor + length,
+                             source_start_frame=original_start, source_end_frame=original_end,
+                             kind="replacement" if replacement else "original", sample_rate=rate))
+        cursor += length
+    return timeline
 
 
 def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], smooth_cuts: bool = False) -> RenderedAudio:
@@ -113,7 +128,7 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
         try:
             result = subprocess.run(
                 ["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-vn",
-                 "-c:a", "pcm_s16le", str(decoded)], capture_output=True, timeout=120,
+                 "-c:a", "pcm_s16le", str(decoded)], capture_output=True, timeout=config.MEDIA_PROCESS_TIMEOUT,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RenderInputError("音频解码失败或超时，未生成导出版本") from exc
@@ -163,7 +178,8 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                                     data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             remaining -= block
-                return RenderedAudio(rate, count, round((frames - count) * 1000 / rate))
+                return RenderedAudio(rate, count, round((frames - count) * 1000 / rate),
+                                     timeline_for_pieces([(a, b, a, b, False) for a, b in retained], rate))
         except (wave.Error, EOFError) as exc:
             raise RenderInputError("源音频格式不可用") from exc
 
@@ -209,6 +225,7 @@ def render_session(db: Session, session_id: str, smooth_cuts: bool = False) -> R
             transcript_snapshot=transcript_export.snapshot(db, session_id),
             cut_ranges=[{"start_ms": start, "end_ms": end} for start, end in cuts],
             removed_duration_ms=rendered.removed_duration_ms,
+            timeline=rendered.timeline,
         )
         db.add(output)
         role = db.query(RoleAssignment).filter_by(session_id=session_id, role="EXPORT_SOURCE").first()
@@ -268,13 +285,13 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                 if not cursor <= start < end <= frames:
                     raise RenderInputError('剪辑区间重叠或超出源文件实际采样范围')
                 if start > cursor:
-                    pieces.append((decoded, cursor, start))
+                    pieces.append((decoded, cursor, start, cursor, start, False))
                 if replacement:
                     take = Path(temp) / f'take-{index}.wav'
                     try:
                         result = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', str(replacement),
                                                  '-vn', '-ar', str(rate), '-ac', str(channels),
-                                                 '-c:a', 'pcm_s16le', str(take)], capture_output=True, timeout=120)
+                                                 '-c:a', 'pcm_s16le', str(take)], capture_output=True, timeout=config.MEDIA_PROCESS_TIMEOUT)
                     except (OSError, subprocess.TimeoutExpired) as exc:
                         raise RenderInputError('重录音频解码失败或超时') from exc
                     if result.returncode:
@@ -282,18 +299,18 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                     with wave.open(str(take), 'rb') as audio:
                         if audio.getnframes() == 0:
                             raise RenderInputError('重录音频为空')
-                        pieces.append((take, 0, audio.getnframes()))
+                        pieces.append((take, 0, audio.getnframes(), start, end, True))
                 cursor = end
             if cursor < frames:
-                pieces.append((decoded, cursor, frames))
-            count = sum(end - start for _, start, end in pieces)
+                pieces.append((decoded, cursor, frames, cursor, frames, False))
+            count = sum(end - start for _, start, end, *_ in pieces)
             if not count:
                 raise RenderInputError('成片不能为空')
             with wave.open(str(destination), 'wb') as output:
                 output.setnchannels(channels)
                 output.setsampwidth(2)
                 output.setframerate(rate)
-                for index, (path, start, end) in enumerate(pieces):
+                for index, (path, start, end, *_) in enumerate(pieces):
                     with wave.open(str(path), 'rb') as audio:
                         audio.setpos(start)
                         offset, length = 0, end - start
@@ -314,4 +331,5 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                                 data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             offset += block
-            return RenderedAudio(rate, count, round((frames - count) * 1000 / rate))
+            return RenderedAudio(rate, count, round((frames - count) * 1000 / rate),
+                                 timeline_for_pieces([piece[1:] for piece in pieces], rate))

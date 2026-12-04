@@ -1,0 +1,81 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { VoiceJobResults } from './VoiceJobResults'
+import { setLocale } from '../lib/i18n'
+import type { VoiceJob } from '../types/api'
+
+const base: VoiceJob = { id:'job1', sessionId:'session1', model:'qwen3-tts-base', status:'COMPLETED',
+  progress:1, completedSegments:2, totalSegments:2, resultVersionId:'audio1', resultDurationMs:2000, errorMessage:null,
+  options:{model:'qwen3-tts-base',text:'用户文稿',reference_text:'',language:'zh',style:'',speed:1,emotion_strength:.6} }
+afterEach(() => setLocale('zh', false))
+
+describe('generation results', () => {
+  it('separates the running job from an interrupted attempt instead of counting them as saved candidates', () => {
+    const renderCandidate = vi.fn(() => <audio controls />)
+    const html = renderToStaticMarkup(<VoiceJobResults jobs={[
+      {...base,id:'running',status:'GENERATING',resultVersionId:null},
+      {...base,id:'failed',status:'FAILED',resultVersionId:null,errorMessage:'服务退出中断了声音生成，请重新生成。'},
+    ]} modelName={() => 'Qwen3-TTS Base'}>{renderCandidate}</VoiceJobResults>)
+    expect(html).toContain('当前生成任务')
+    expect(html).toContain('可试听候选（0）')
+    expect(html).toContain('<details class="voice-failed-history"><summary>未完成任务（1）')
+    expect(html.match(/class="voice-task-progress"/g)).toHaveLength(1)
+    expect(html).not.toContain('<audio')
+    expect(renderCandidate).not.toHaveBeenCalled()
+  })
+
+  it('numbers completed candidates separately and preserves multiple real results from the same model', () => {
+    const html = renderToStaticMarkup(<VoiceJobResults jobs={[{...base,id:'new'}, {...base,id:'old'}]}
+      modelName={() => 'Qwen3-TTS Base'}>{job => <p>{job.id}</p>}</VoiceJobResults>)
+    expect(html).toContain('可试听候选（2）')
+    expect(html).toContain('候选 2')
+    expect(html).toContain('候选 1')
+    expect(html).toContain('<p>new</p>')
+    expect(html).not.toContain('<p>old</p>')
+    expect(html.match(/role="tabpanel"/g)).toHaveLength(1)
+    expect(html.match(/role="tab"/g)).toHaveLength(2)
+    expect(html).not.toContain('失败记录')
+    expect(html).not.toContain('当前生成任务')
+  })
+
+  it('does not offer playback for completed records that have no published audio', () => {
+    setLocale('en', false)
+    const html = renderToStaticMarkup(<VoiceJobResults jobs={[{...base,resultVersionId:null}]}
+      modelName={() => 'Qwen3-TTS Base'}>{() => <audio controls />}</VoiceJobResults>)
+    expect(html).toContain('Playable candidates (0)')
+    expect(html).toContain('Unfinished tasks (1)')
+    expect(html).not.toContain('<audio')
+  })
+})
+
+it('offers manual sentence playback and stop while generation is running',()=>{
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,status:'GENERATING',resultVersionId:null,
+    readySegments:[{index:2,ordinal:1,text:'已经生成的第二句',durationMs:1200}]}]}
+    modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).toContain('停止生成')
+  expect(html).toContain('已经生成的第二句')
+  expect(html).toContain('试听第 2 句')
+  expect(html).toContain('/sentences/2/audio')
+  expect(html).toContain('http://127.0.0.1:8001/api/')
+  expect(html).not.toMatch(/autoplay|autoPlay/)
+})
+
+it('shows stopped-task recovery without counting it as a completed candidate',()=>{
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,status:'CANCELLED',canResume:true,resultVersionId:null}]}
+    modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).toContain('继续剩余部分')
+  expect(html).toContain('voice-failed-history" open=""')
+  expect(html).toContain('可试听候选（0）')
+})
+
+it('shows candidate name, final selection and changed sentence in either language',()=>{
+  setLocale('en',false)
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,options:{...base.options,candidate_name:'My preferred take',candidate_final:true,
+    regenerated_index:2,segments:[{index:0,text:'a',audioVersionId:'a',startMs:0,endMs:100},{index:2,text:'b',audioVersionId:'b',startMs:100,endMs:200}]}}]}
+    modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).toContain('My preferred take')
+  expect(html).toContain('Final version')
+  expect(html).toContain('Changed in this version: sentence 2')
+  expect(html).toContain('Delete this record')
+  expect(html).not.toMatch(/[\u4e00-\u9fff]/)
+})

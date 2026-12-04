@@ -19,3 +19,5 @@ class RenderOutput(Base):
     removed_duration_ms: Mapped[int] = mapped_column(Integer)
 
     transcript_snapshot: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+    timeline: Mapped[list | None] = mapped_column(JSON, nullable=True)

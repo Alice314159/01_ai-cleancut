@@ -1,3 +1,4 @@
+import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import type { EditDecision } from '../types/api'
 import { tc } from '../lib/format'
 
@@ -24,6 +25,7 @@ export function WaveformRibbon({
   title: string
   hint?: string
 }) {
+  useLocale()
   const committed = committedMs ?? durationMs
   const provStartPct = (committed / durationMs) * 100
   const provWidthPct = 100 - provStartPct
@@ -36,25 +38,17 @@ export function WaveformRibbon({
       <header className="ribbon__head">
         <div>
           <div className="eyebrow">{title}</div>
-          {hint && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--step--1)' }}>{hint}</div>}
+          {hint && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--step--1)' }}>{uiLabel(hint)}</div>}
         </div>
         <div className="ribbon__legend">
           <span>
-            <i style={{ background: 'var(--sig-committed)' }} />
-            已确认 / 重录
-          </span>
+            <i style={{ background: 'var(--sig-committed)' }} />{uiText("已确认 / 重录")}</span>
           <span>
-            <i style={{ background: 'var(--sig-provisional)' }} />
-            待定 / 提示
-          </span>
+            <i style={{ background: 'var(--sig-provisional)' }} />{uiText("待定 / 提示")}</span>
           <span>
-            <i style={{ background: 'var(--sig-cut)' }} />
-            删除
-          </span>
+            <i style={{ background: 'var(--sig-cut)' }} />{uiText("删除")}</span>
           <span>
-            <i style={{ background: 'var(--sig-protect)' }} />
-            保护
-          </span>
+            <i style={{ background: 'var(--sig-protect)' }} />{uiText("保护")}</span>
         </div>
       </header>
 
@@ -73,7 +67,7 @@ export function WaveformRibbon({
               <span
                 className="wave__prov-mask"
                 style={{ left: `${provStartPct}%`, width: `${provWidthPct}%` }}
-                aria-label="待定区间，尾部转写仍可能被后续窗口修正"
+                aria-label={uiText("待定区间，尾部转写仍可能被后续窗口修正")}
               />
             )}
             {playheadMs !== undefined && (
@@ -84,7 +78,7 @@ export function WaveformRibbon({
           </div>
 
           {/* 下层：剪辑决策 */}
-          <div className="gutter gutter--decisions" aria-label="剪辑决策区间">
+          <div className="gutter gutter--decisions" aria-label={uiText("剪辑决策区间")}>
             {decisions.filter((d) => d.accepted !== false || d.hardProtected || d.action === 'KEEP_PROTECTED').map((d) => (
               <span
                 key={d.id}
@@ -92,7 +86,7 @@ export function WaveformRibbon({
                   d.hardProtected || d.action === 'KEEP_PROTECTED' ? 'protect' : d.accepted === null ? 'review' : d.action === 'REPLACE_AUDIO' ? 'replace' : 'cut'
                 }`}
                 style={{ left: pos(d.startMs), width: width(d.startMs, d.endMs) }}
-                title={`${d.text} · ${d.reason}`}
+                title={`${d.text} · ${uiText(d.reason)}`}
               />
             ))}
           </div>

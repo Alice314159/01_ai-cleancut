@@ -1,3 +1,4 @@
+import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { useEffect, useState, type RefObject } from 'react'
 import { api } from '../lib/api'
 import type { RenderTranscript } from '../types/api'
@@ -6,6 +7,7 @@ import { tc } from '../lib/format'
 export function RenderTranscriptPanel({ sessionId, versionId, audioRef, stale }: {
   sessionId: string; versionId: string; audioRef: RefObject<HTMLAudioElement>; stale: boolean
 }) {
+  useLocale()
   const [data, setData] = useState<RenderTranscript | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,21 +55,21 @@ export function RenderTranscriptPanel({ sessionId, versionId, audioRef, stale }:
     finally { setBusy(false) }
   }
   const status = data?.job?.status
-  return <section className="master-transcript" aria-label="成片转写">
-    <h3>{stale ? '上一次成片转写' : '成片转写'}</h3>
-    <p className="card__hint">重新识别这版成片的实际语音（含重录），文字和字幕对应成片时间轴；左侧原文仍用于原始选段。</p>
-    <p role="status">{!data ? '读取成片转写状态…' : status === 'QUEUED' ? '成片转写排队中…' : status === 'LOADING_MODEL' ? '正在加载成片转写模型…' : status === 'TRANSCRIBING' ? `成片转写 ${Math.round((data.job?.progress ?? 0) * 100)}%` : status === 'FAILED' ? data.job?.errorMessage : status === 'COMPLETED' ? data.tokens.length ? '成片转写完成，字幕可下载。' : '成片转写完成，未识别到语音。' : '尚未转写这版成片，可在此开始。'}</p>
-    {error && <p role="alert">{error}</p>}
-    {data?.tokens.length && data.transcriptJobId !== data.job?.id ? <p className="card__hint">当前显示这版成片上一次成功的转写，重试成功后更新。</p> : null}
+  return <section className="master-transcript" aria-label={uiText("成片转写")}>
+    <h3>{stale ? uiText("上一次成片转写") : uiText("成片转写")}</h3>
+    <p className="card__hint">{uiText("重新识别这版成片的实际语音（含重录），文字和字幕对应成片时间轴；左侧原文仍用于原始选段。")}</p>
+    <p role="status">{!data ? uiText("读取成片转写状态…") : status === 'QUEUED' ? uiText("成片转写排队中…") : status === 'LOADING_MODEL' ? uiText("正在加载成片转写模型…") : status === 'TRANSCRIBING' ? uiText("成片转写 {0}%", [Math.round((data.job?.progress ?? 0) * 100)]) : status === 'FAILED' ? data.job?.errorMessage : status === 'COMPLETED' ? data.tokens.length ? uiText("成片转写完成，字幕可下载。") : uiText("成片转写完成，未识别到语音。") : uiText("尚未转写这版成片，可在此开始。")}</p>
+    {error && <p role="alert">{uiLabel(error)}</p>}
+    {data?.tokens.length && data.transcriptJobId !== data.job?.id ? <p className="card__hint">{uiText("当前显示这版成片上一次成功的转写，重试成功后更新。")}</p> : null}
     <div className="master-transcript__actions">
-      <select aria-label="成片识别语言" value={language} disabled={running || busy} onChange={(event) => setLanguage(event.target.value as typeof language)}>
-        <option value="auto">自动识别</option><option value="zh">中文</option><option value="en">英文</option>
+      <select aria-label={uiText("成片识别语言")} value={language} disabled={running || busy} onChange={(event) => setLanguage(event.target.value as typeof language)}>
+        <option value="auto">{uiText("自动识别")}</option><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option>
       </select>
-      <button className="btn" disabled={!data || running || busy} onClick={() => void start()}>{status === 'FAILED' ? '重试成片转写' : data?.job ? '重新转写成片' : '开始成片转写'}</button>
-      <button className="btn" disabled={!data?.tokens.length || busy} onClick={() => void download('srt')}>{stale ? '导出上一次成片 SRT' : '导出成片 SRT'}</button>
-      <button className="btn btn--link" disabled={!data?.tokens.length || busy} onClick={() => void download('txt')}>导出成片 TXT</button>
+      <button className="btn" disabled={!data || running || busy} onClick={() => void start()}>{status === 'FAILED' ? uiText("重试成片转写") : data?.job ? uiText("重新转写成片") : uiText("开始成片转写")}</button>
+      <button className="btn" disabled={!data?.tokens.length || busy} onClick={() => void download('srt')}>{stale ? uiText("导出上一次成片 SRT") : uiText("导出成片 SRT")}</button>
+      <button className="btn btn--link" disabled={!data?.tokens.length || busy} onClick={() => void download('txt')}>{uiText("导出成片 TXT")}</button>
     </div>
-    {!!data?.tokens.length && <details><summary>查看成片文字 · {data.tokens.length} 个词</summary>
+    {!!data?.tokens.length && <details><summary>{uiText("查看成片文字 ·")}{data.tokens.length}{uiText("个词")}</summary>
       <div className="master-transcript__text">{data.tokens.map((token, index) => <button key={index} title={`${tc(token.startMs)} – ${tc(token.endMs)}`} onClick={() => {
         const audio = audioRef.current
         if (!audio) return

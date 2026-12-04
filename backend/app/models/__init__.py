@@ -1,3 +1,5 @@
+from app.models.voice_generation import VoiceGenerationJob
+from app.models.edit_history import EditHistory
 from app.models.render_transcription import RenderTranscriptionJob
 from app.models.transcription import TranscriptionJob
 from app.models.render import RenderOutput
@@ -25,3 +27,5 @@ __all__ = [
     "TranscriptToken",
     "Warning",
 ]
+from app.models.voice_profile import VoiceProfile
+from app.models.session_draft import SessionDraft

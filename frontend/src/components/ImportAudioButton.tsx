@@ -1,3 +1,4 @@
+import { uiText, useLocale } from "../lib/i18n"
 import { useRef } from 'react'
 
 /**
@@ -15,21 +16,23 @@ export function ImportAudioButton({
   onImport: (file: File) => void
   busy: boolean
 }) {
+  useLocale()
   const inputRef = useRef<HTMLInputElement>(null)
   return (
     <>
       <button type="button" className="btn" disabled={busy} onClick={() => inputRef.current?.click()}>
-        {busy ? '导入中…' : '导入音频'}
+        {busy ? uiText("导入中…") : uiText("导入音频 / 视频")}
       </button>
       <input
         ref={inputRef}
         type="file"
+        multiple
         accept="audio/*,video/*"
         hidden
         onChange={(event) => {
-          const file = event.target.files?.[0]
+          const files = Array.from(event.target.files ?? [])
           event.target.value = ''
-          if (file) onImport(file)
+          files.forEach(onImport)
         }}
       />
     </>

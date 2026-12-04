@@ -9,31 +9,29 @@
  */
 
 :root {
-  /* 底：偏蓝的墨色，不是纯黑。录音常在暗光环境，纯黑边缘会发糊 */
-  --ink: #121216;
-  --surface: #1c1c26;
-  --surface-2: #232330;
-  --surface-3: #2c2c3c;
-  --hairline: #383847;
-  --hairline-soft: #2b2b38;
-
-  --sidebar: #17171f;
-  --primary: #b2a1ff;
-  --primary-hover: #c2b4ff;
-  --primary-ink: #211939;
-  --primary-dim: #2e2841;
-  --accent: #b8c4d8;
-
-  --text: #e0e0e6;
-  --text-dim: #aaaab9;
-  --text-faint: #8b8b9e;
-
-  /* 语义色——每一个都只表达一件事 */
-  --sig-committed: #4fd1bd; /* 已确认转写 / 已判定决策 */
-  --sig-provisional: #e0a341; /* 待定转写 / 实时提示 */
-  --sig-protect: #7d90e8; /* 保护区间 / 不可自动删除 */
-  --sig-cut: #d2596b; /* 删除区间 */
-  --sig-danger: #e8674f; /* 严重警告：削波、设备断开 */
+  color-scheme: light;
+  --ink: #f5f7fb;
+  --surface: #ffffff;
+  --surface-2: #f0f3f8;
+  --surface-3: #e6ebf3;
+  --hairline: #cad3e0;
+  --hairline-soft: #e0e6ef;
+  --sidebar: #f9faff;
+  --primary: #4b4bc4;
+  --primary-hover: #3939a7;
+  --primary-ink: #ffffff;
+  --primary-dim: #ededff;
+  --accent: #536b8e;
+  --text: #202b3c;
+  --text-dim: #4c5a70;
+  --text-faint: #5c687c;
+  --sig-committed: #087767;
+  --sig-provisional: #865800;
+  --sig-protect: #4159b1;
+  --sig-cut: #ad3651;
+  --sig-danger: #b43c2a;
+  --card-shadow: 0 4px 18px rgb(36 53 82 / 5%);
+  --border: var(--hairline);
 
   --sig-committed-dim: color-mix(in srgb, var(--sig-committed) 22%, transparent);
   --sig-provisional-dim: color-mix(in srgb, var(--sig-provisional) 22%, transparent);
@@ -69,6 +67,111 @@
   --rail-w: 216px;
   --tabbar-h: 58px;
   --previewbar-h: 56px;
+}
+
+:root[data-theme='paper'] {
+  color-scheme: light;
+  --ink: #f7f2e8;
+  --surface: #fffdf8;
+  --surface-2: #f3ecde;
+  --surface-3: #e9dfcd;
+  --hairline: #cfc2ab;
+  --hairline-soft: #e7dece;
+  --sidebar: #faf6ee;
+  --primary: #795536;
+  --primary-hover: #654328;
+  --primary-ink: #ffffff;
+  --primary-dim: #f1e3d2;
+  --accent: #766044;
+  --text: #342d24;
+  --text-dim: #605442;
+  --text-faint: #6d604d;
+  --card-shadow: 0 4px 18px rgb(85 65 35 / 5%);
+}
+
+:root[data-theme='mint'] {
+  color-scheme: light;
+  --ink: #edf6f2;
+  --surface: #fcfffd;
+  --surface-2: #e6f1ec;
+  --surface-3: #d7e8df;
+  --hairline: #b6cec3;
+  --hairline-soft: #d8e7df;
+  --sidebar: #f4fbf7;
+  --primary: #285d87;
+  --primary-hover: #1c496d;
+  --primary-ink: #ffffff;
+  --primary-dim: #deedf5;
+  --accent: #466b64;
+  --text: #20392f;
+  --text-dim: #435e52;
+  --text-faint: #52695f;
+  --card-shadow: 0 4px 18px rgb(32 70 52 / 5%);
+}
+
+:root[data-theme='sand'] {
+  color-scheme: light;
+  --ink: #eee3cb;
+  --surface: #f5ecd9;
+  --surface-2: #e8dbc0;
+  --surface-3: #ddceb0;
+  --hairline: #a89a7e;
+  --hairline-soft: #d4c5a8;
+  --sidebar: #efe5d1;
+  --primary: #695237;
+  --primary-hover: #543e26;
+  --primary-ink: #ffffff;
+  --primary-dim: #e4d5b9;
+  --accent: #6c583b;
+  --text: #342d23;
+  --text-dim: #544735;
+  --text-faint: #62533e;
+  --card-shadow: 0 4px 18px rgb(85 65 35 / 4%);
+}
+
+:root[data-theme='sage'] {
+  color-scheme: light;
+  --ink: #dfead8;
+  --surface: #eaf2e3;
+  --surface-2: #d7e5cf;
+  --surface-3: #c8dabb;
+  --hairline: #a4b49a;
+  --hairline-soft: #c4d3b9;
+  --sidebar: #e3eddd;
+  --primary: #3e6154;
+  --primary-hover: #2d4d40;
+  --primary-ink: #ffffff;
+  --primary-dim: #cedfca;
+  --accent: #4a6756;
+  --text: #23352b;
+  --text-dim: #3d5445;
+  --text-faint: #4a5e4d;
+  --card-shadow: 0 4px 18px rgb(32 70 52 / 4%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #1b2230;
+  --surface: #252f40;
+  --surface-2: #2d394d;
+  --surface-3: #37445b;
+  --hairline: #52617b;
+  --hairline-soft: #3c4a60;
+  --sidebar: #202938;
+  --primary: #b9b0ff;
+  --primary-hover: #cdc6ff;
+  --primary-ink: #24203d;
+  --primary-dim: #34364f;
+  --accent: #b8c9df;
+  --text: #eef2f8;
+  --text-dim: #c0cada;
+  --text-faint: #aebdd0;
+  --sig-committed: #65d6bf;
+  --sig-provisional: #f0c270;
+  --sig-protect: #a7b8ff;
+  --sig-cut: #f294a6;
+  --sig-danger: #ffac9e;
+  --card-shadow: 0 4px 18px rgb(0 0 0 / 12%);
 }
 
 @media (prefers-reduced-motion: reduce) {

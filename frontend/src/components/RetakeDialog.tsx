@@ -1,15 +1,18 @@
+import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { useEffect, useRef, useState } from 'react'
+import { EditPreview } from './EditPreview'
 import { api } from '../lib/api'
 import { tc } from '../lib/format'
 import type { EditDecision } from '../types/api'
 
 export type RetakeTarget = {
-  startMs: number; endMs: number; text: string; sourceId: string; decisions: EditDecision[]
+  startMs: number; endMs: number; totalMs: number; text: string; sourceId: string; decisions: EditDecision[]
 }
 
 export function RetakeDialog({ sessionId, target, onClose, onSaved }: {
   sessionId: string; target: RetakeTarget; onClose: () => void; onSaved: () => Promise<void>
 }) {
+  useLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const recorder = useRef<MediaRecorder | null>(null)
   const stream = useRef<MediaStream | null>(null)
@@ -145,21 +148,24 @@ export function RetakeDialog({ sessionId, target, onClose, onSaved }: {
 
   return <dialog ref={dialog} className="retake-dialog" aria-labelledby="retake-title"
     onCancel={(event) => { event.preventDefault(); if (!saving) onClose() }}>
-    <h2 id="retake-title">重录选中片段</h2>
-    <p>替换范围：{tc(target.startMs)} – {tc(target.endMs)}（{((target.endMs - target.startMs) / 1000).toFixed(3)} 秒）</p>
+    <h2 id="retake-title">{uiText("重录选中片段")}</h2>
+    <p>{uiText("替换范围：")}{tc(target.startMs)} – {tc(target.endMs)}（{((target.endMs - target.startMs) / 1000).toFixed(3)}{uiText("秒）")}</p>
     {target.text && <blockquote>{target.text}</blockquote>}
-    <p className="card__hint">录好后先试听，再应用到剪辑。新录音可长可短，单次最多 5 分钟。原音频保留，生成成片时才会替换。</p>
-    {overlap.length > 0 && <p role="status">此范围涉及 {overlap.length} 条已有剪辑。应用重录会将范围内的旧剪辑改为拒绝；部分重叠或保护区间需先处理。</p>}
-    {error && <p role="alert">{error}</p>}
-    <p role="status">{status === 'requesting' ? '等待麦克风权限…' : status === 'recording' ? `正在重录 · ${seconds} 秒` : status === 'stopping' ? '正在整理录音…' : blob ? '录音已就绪，请试听确认。' : '准备好后开始重录。'}</p>
-    {url && <audio aria-label="新录音试听" controls src={url} style={{ width: '100%' }} />}
+    <p className="card__hint">{uiText("录好后先试听，再应用到剪辑。新录音可长可短，单次最多 5 分钟。原音频保留，生成成片时才会替换。")}</p>
+    {overlap.length > 0 && <p role="status">{uiText("此范围涉及")}{overlap.length}{uiText("条已有剪辑。应用重录会将范围内的旧剪辑改为拒绝；部分重叠或保护区间需先处理。")}</p>}
+    {error && <p role="alert">{uiLabel(error)}</p>}
+    <p role="status">{status === 'requesting' ? uiText("等待麦克风权限…") : status === 'recording' ? uiText("正在重录 · {0} 秒", [seconds]) : status === 'stopping' ? uiText("正在整理录音…") : blob ? uiText("录音已就绪，请试听确认。") : uiText("准备好后开始重录。")}</p>
+    {url && <audio aria-label={uiText("新录音试听")} controls src={url} style={{ width: '100%' }} />}
+    {url && <EditPreview sessionId={sessionId} sourceId={target.sourceId} durationMs={target.totalMs} decisions={target.decisions}
+      contextCandidate={{ startMs: target.startMs, endMs: target.endMs, versionId: 'local-take', durationMs: Infinity }}
+      audioUrls={{ 'local-take': url }} label={uiText("试听重录与上下文")} />}
     <div className="retake-dialog__actions">
-      <button className="btn" disabled={active || saving} onClick={() => void start()}>{blob ? '重新录一遍' : '开始重录'}</button>
-      {status === 'recording' && <button className="btn" onClick={stop}>停止重录</button>}
-      <button className="btn btn--primary" disabled={!blob || active || saving} onClick={() => void save()}>{saving ? '处理中…' : '应用重录替换'}</button>
-      <button className="btn" disabled={saving} onClick={onClose}>取消重录</button>
-      {error && blob && <button className="btn" disabled={saving || active} onClick={() => void refresh()}>刷新剪辑选择</button>}
+      <button className="btn" disabled={active || saving} onClick={() => void start()}>{blob ? uiText("重新录一遍") : uiText("开始重录")}</button>
+      {status === 'recording' && <button className="btn" onClick={stop}>{uiText("停止重录")}</button>}
+      <button className="btn btn--primary" disabled={!blob || active || saving} onClick={() => void save()}>{saving ? uiText("处理中…") : uiText("应用重录替换")}</button>
+      <button className="btn" disabled={saving} onClick={onClose}>{uiText("取消重录")}</button>
+      {uiLabel(error && blob && <button className="btn" disabled={saving || active} onClick={() => void refresh()}>{uiText("刷新剪辑选择")}</button>)}
     </div>
-    <p className="card__hint">左侧文字仍对应原录音。应用重录并生成成片后，会自动识别成片的新文字和字幕。</p>
+    <p className="card__hint">{uiText("左侧文字仍对应原录音。应用重录并生成成片后，会自动识别成片的新文字和字幕。")}</p>
   </dialog>
 }

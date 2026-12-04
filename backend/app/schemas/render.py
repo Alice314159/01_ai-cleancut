@@ -27,6 +27,7 @@ class RenderOutputOut(CamelModel):
     removed_duration_ms: int
     cut_ranges: list[CutRangeOut]
     stale: bool
+    timeline: list[dict] | None = None
     has_replacements: bool = False
     transcription_job: TranscriptionJobOut | None = None
     transcript_ready: bool = False

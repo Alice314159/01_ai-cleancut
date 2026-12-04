@@ -13,7 +13,7 @@ from app.schemas.audio import AudioVersionOut
 from app.schemas.decision import BatchDecisionsIn
 from app.schemas.render import CreateManualDecisionIn, RenderOutputOut, RenderOptionsIn
 from app.schemas.common import CamelModel
-from app.services import rendering, suggestions, transcript_export, retakes, render_transcription
+from app.services import edit_history, rendering, suggestions, transcript_export, retakes, render_transcription
 from app.schemas.transcription import CreateTranscriptionIn, TranscriptionJobOut
 
 router = APIRouter(prefix="/api/sessions/{session_id}", tags=["review"])
@@ -39,8 +39,10 @@ def update_decision(session_id: str, decision_id: str, body: UpdateDecisionIn, d
             "code": "decision_conflict", "message": "这条决策已被其他操作修改，请选择如何处理",
             "current": EditDecisionOut.model_validate(decision).model_dump(by_alias=True),
         })
+    before = edit_history.snapshot(db, session_id)
     decision.accepted = body.accepted
     decision.revision += 1
+    edit_history.record(db, session_id, before, "修改剪辑选择")
     db.commit()
     db.refresh(decision)
     return decision
@@ -59,10 +61,12 @@ def confirm_decisions(session_id: str, body: BatchDecisionsIn | None = None, db:
     db.rollback()
     db.execute(text("BEGIN IMMEDIATE"))
     check_batch_snapshot(db, session_id, body)
+    before = edit_history.snapshot(db, session_id)
     pending = db.query(EditDecision).filter_by(session_id=session_id, accepted=None).all()
     for d in pending:
         d.accepted = not d.hard_protected
         d.revision += 1
+    edit_history.record(db, session_id, before, "确认待定剪辑")
     db.commit()
 
     return db.query(EditDecision).filter_by(session_id=session_id).order_by(EditDecision.start_ms).all()
@@ -79,6 +83,8 @@ def get_transcript(session_id: str, db: Session = Depends(get_db)):
 def add_manual_decision(session_id: str, body: CreateManualDecisionIn, db: Session = Depends(get_db)):
     if db.get(RecordingSession, session_id) is None:
         raise HTTPException(status_code=404, detail="session not found")
+    db.rollback()
+    db.execute(text("BEGIN IMMEDIATE"))
     try:
         session = rendering.validate_session(db, session_id)
         if body.end_ms > session.total_duration_ms:
@@ -92,12 +98,14 @@ def add_manual_decision(session_id: str, body: CreateManualDecisionIn, db: Sessi
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except rendering.RenderInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    before = edit_history.snapshot(db, session_id)
     decision = EditDecision(
         session_id=session_id, start_ms=body.start_ms, end_ms=body.end_ms, action="DELETE_SELECTION",
         reason="手动选择删除区间", text="手动选段", confidence=1.0, source="user",
         hard_protected=False, review_required=False, accepted=True,
     )
     db.add(decision)
+    edit_history.record(db, session_id, before, "添加删除区间")
     db.commit()
     db.refresh(decision)
     return decision
@@ -136,7 +144,7 @@ def _render_out(db: Session, output: RenderOutput) -> RenderOutputOut:
     return RenderOutputOut(
         version=AudioVersionOut.model_validate(db.get(AudioVersion, output.version_id)),
         source_version_id=output.source_version_id, removed_duration_ms=output.removed_duration_ms,
-        cut_ranges=output.cut_ranges, stale=rendering.is_stale(db, output),
+        cut_ranges=output.cut_ranges, timeline=output.timeline, stale=rendering.is_stale(db, output),
         transcription_job=render_transcription.latest(db, output.session_id, output.version_id),
         transcript_ready=bool((completed := render_transcription.latest(db, output.session_id, output.version_id, completed=True)) and completed.tokens),
         has_replacements=any(d["action"] == "REPLACE_AUDIO" and d["accepted"] for d in output.decisions),
@@ -164,11 +172,13 @@ def reject_pending_suggestions(session_id: str, body: BatchDecisionsIn | None = 
     db.rollback()
     db.execute(text("BEGIN IMMEDIATE"))
     check_batch_snapshot(db, session_id, body)
+    before = edit_history.snapshot(db, session_id)
     db.query(EditDecision).filter_by(
         session_id=session_id, source="transcript_rule", accepted=None, hard_protected=False,
     ).filter(EditDecision.action != "KEEP_PROTECTED").update(
         {EditDecision.accepted: False, EditDecision.revision: EditDecision.revision + 1}, synchronize_session=False,
     )
+    edit_history.record(db, session_id, before, "拒绝待定建议")
     db.commit()
     return list_decisions(session_id, db)
 
@@ -257,3 +267,42 @@ def get_render_transcript(session_id: str, version_id: str, db: Session = Depend
     return {"versionId": version_id, "job": TranscriptionJobOut.model_validate(job).model_dump(by_alias=True) if job else None,
             "transcriptJobId": completed.id if completed else None,
             "tokens": [{"text": t["text"], "startMs": t["start_ms"], "endMs": t["end_ms"]} for t in (completed.tokens or [])] if completed else []}
+
+
+@router.get('/history')
+def get_history(session_id: str, db: Session = Depends(get_db)):
+    if db.get(RecordingSession, session_id) is None:
+        raise HTTPException(status_code=404, detail='session not found')
+    return edit_history.status(db, session_id)
+
+
+@router.post('/history/{direction}', response_model=list[EditDecisionOut])
+def restore_history(session_id: str, direction: Literal['undo', 'redo'], body: BatchDecisionsIn,
+                    db: Session = Depends(get_db)):
+    if db.get(RecordingSession, session_id) is None:
+        raise HTTPException(status_code=404, detail='session not found')
+    try:
+        edit_history.restore(db, session_id, direction, body.expected_revisions)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return list_decisions(session_id, db)
+
+
+@router.get('/render/{version_id}/video')
+def export_video(session_id: str, version_id: str, db: Session = Depends(get_db)):
+    from pathlib import Path
+    import uuid
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+    from app.services import storage, video_rendering
+    output = db.query(RenderOutput).filter_by(session_id=session_id, version_id=version_id).first()
+    version = db.get(AudioVersion, version_id)
+    if output is None or version is None:
+        raise HTTPException(status_code=404, detail='render not found')
+    destination = Path(storage.session_dir(session_id)) / f'video-{uuid.uuid4().hex}.mp4'
+    try:
+        video_rendering.write_video(Path(storage.raw_chunk_path(session_id)), Path(storage.session_dir(session_id)) / version.filename, destination, output.timeline)
+    except rendering.RenderInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return FileResponse(destination, media_type='video/mp4', filename='CleanCut-video.mp4', background=BackgroundTask(destination.unlink, missing_ok=True))

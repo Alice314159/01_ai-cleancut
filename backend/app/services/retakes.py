@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import text
 
 from app.models import AudioVersion, EditDecision
-from app.services import rendering, storage
+from app.services import edit_history, rendering, storage
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 MAX_DURATION_MS = 5 * 60 * 1000
@@ -35,7 +35,7 @@ def validate(db, session_id, start_ms, end_ms, source_id, revisions):
     return superseded
 
 
-def create(db, session_id, upload, start_ms, end_ms, source_id, revisions):
+def create(db, session_id, upload, start_ms, end_ms, source_id, revisions, *, engine="browser_retake", label="重录片段", spoken_text=None):
     validate(db, session_id, start_ms, end_ms, source_id, revisions)
     db.rollback()
     directory = Path(storage.session_dir(session_id))
@@ -61,19 +61,21 @@ def create(db, session_id, upload, start_ms, end_ms, source_id, revisions):
             raise rendering.RenderInputError('单次重录需大于 0 秒且不超过 5 分钟')
         db.execute(text('BEGIN IMMEDIATE'))
         superseded = validate(db, session_id, start_ms, end_ms, source_id, revisions)
+        before = edit_history.snapshot(db, session_id)
         for previous in superseded:
             previous.accepted = False
             previous.revision += 1
-        version = AudioVersion(id=version_id, session_id=session_id, version_type='retake', label='重录片段',
+        version = AudioVersion(id=version_id, session_id=session_id, version_type='retake', label=label,
                                duration_ms=duration, sample_count=rendered.sample_count, sample_rate=rendered.sample_rate,
-                               filename=output_path.name, engine='browser_retake', engine_version='1.0')
+                               filename=output_path.name, engine=engine, engine_version='1.0')
         db.add(version)
         db.flush()
         decision = EditDecision(session_id=session_id, start_ms=start_ms, end_ms=end_ms, action='REPLACE_AUDIO',
-                                text='重录替换', reason='用已试听确认的新录音替换此范围；拒绝此决策可恢复原片段。',
+                                text=spoken_text or '重录替换', reason='用已试听确认的新录音替换此范围；拒绝此决策可恢复原片段。',
                                 source='user', confidence=1.0, accepted=True, review_required=False,
                                 replacement_version_id=version_id, replacement_duration_ms=duration)
         db.add(decision)
+        edit_history.record(db, session_id, before, "应用片段替换")
         db.commit()
         published = True
         db.refresh(decision)

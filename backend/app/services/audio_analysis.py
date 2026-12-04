@@ -17,13 +17,18 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from app import config
 
 ANALYSIS_SAMPLE_RATE = 16000
+_analysis_lock = threading.Lock()
 
 
 @lru_cache(maxsize=128)
@@ -43,24 +48,27 @@ def _run_ffmpeg(command: list[str], *, capture_output: bool, timeout: int):
         raise DecodeError(f"ffmpeg 解码不可用或超时：{exc}") from exc
 
 
-def decode_pcm(path: Path, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> np.ndarray:
-    """用 ffmpeg 把任意音频/视频容器解成单声道 16kHz float32 PCM，范围 [-1, 1]。"""
+@contextmanager
+def _decoded_pcm_file(path: Path, sample_rate: int):
+    """Spool decoded PCM to disk instead of retaining subprocess stdout in memory."""
     if not path.exists() or path.stat().st_size == 0:
         raise DecodeError("audio file missing or empty")
+    with tempfile.TemporaryDirectory(prefix="cleancut-pcm-") as directory:
+        decoded = Path(directory) / "decoded.f32"
+        proc = _run_ffmpeg(
+            ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn",
+             "-f", "f32le", "-ac", "1", "-ar", str(sample_rate), str(decoded)],
+            capture_output=True, timeout=config.MEDIA_PROCESS_TIMEOUT,
+        )
+        if proc.returncode != 0 or not decoded.exists() or decoded.stat().st_size == 0:
+            raise DecodeError(proc.stderr.decode("utf-8", errors="ignore")[:300] or "ffmpeg produced no output")
+        yield decoded
 
-    proc = _run_ffmpeg(
-        [
-            "ffmpeg", "-v", "error", "-i", str(path),
-            "-f", "s16le", "-ac", "1", "-ar", str(sample_rate), "pipe:1",
-        ],
-        capture_output=True,
-        timeout=30,
-    )
-    if proc.returncode != 0 or len(proc.stdout) == 0:
-        raise DecodeError(proc.stderr.decode("utf-8", errors="ignore")[:300] or "ffmpeg produced no output")
 
-    pcm = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
-    return pcm
+def decode_pcm(path: Path, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> np.ndarray:
+    """Decode mono float32 PCM with a single full-length in-memory array."""
+    with _decoded_pcm_file(path, sample_rate) as decoded:
+        return np.fromfile(decoded, dtype="<f4")
 
 
 def decode_tail_pcm(path: Path, seconds: float = 3.0, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> np.ndarray:
@@ -245,8 +253,8 @@ def spectral_subtract_denoise(
     if len(samples) < sample_rate // 2:
         return samples.copy()
 
-    frame_len = 1024
-    hop = 256
+    frame_len = 2 ** round(np.log2(1024 * sample_rate / ANALYSIS_SAMPLE_RATE))
+    hop = frame_len // 4
     spectrum, window = _stft(samples, frame_len, hop)
     magnitude = np.abs(spectrum)
     phase = np.angle(spectrum)
@@ -314,16 +322,16 @@ def compute_voice_protection(original: np.ndarray, denoised: np.ndarray, sample_
     window = _hanning(frame_len)
 
     def spectrum_of(sig: np.ndarray, idx: np.ndarray) -> np.ndarray:
-        specs = []
+        total = np.zeros(frame_len // 2 + 1)
+        count = 0
         for i in idx:
             start = i * hop
             frame = sig[start : start + frame_len]
             if len(frame) < frame_len:
                 continue
-            specs.append(np.abs(np.fft.rfft(frame * window)))
-        if not specs:
-            return np.zeros(frame_len // 2 + 1)
-        return np.mean(specs, axis=0)
+            total += np.abs(np.fft.rfft(frame * window))
+            count += 1
+        return total / max(1, count)
 
     spec_before_loud = spectrum_of(original, loud_idx)
     loud_idx_after = loud_idx[loud_idx < len(denoised) // hop] if len(denoised) // hop > 0 else np.array([], dtype=int)
@@ -473,24 +481,34 @@ def _frame_rms(samples: np.ndarray, frame_len: int, hop: int) -> np.ndarray:
         shape=(n_frames, frame_len),
         strides=(samples.strides[0] * hop, samples.strides[0]),
     )
-    return np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1) + 1e-12)
+    # Keep float64 working arrays bounded even for overlapping frames in long audio.
+    result = np.empty(n_frames, dtype=np.float64)
+    for start in range(0, n_frames, 1024):
+        block = frames[start:start + 1024].astype(np.float64)
+        np.square(block, out=block)
+        result[start:start + len(block)] = np.sqrt(np.mean(block, axis=1) + 1e-12)
+    return result
 
 
 def _hum_probability(samples: np.ndarray, sample_rate: int) -> float:
-    """50/60Hz 及其二次谐波附近的能量占总能量的比例——电流声的典型频谱特征。"""
+    """Aggregate windowed band power with FFT buffers bounded to four seconds."""
     if len(samples) < sample_rate:  # 不到 1 秒，频率分辨率不够，不判断
         return 0.0
-    spectrum = np.abs(np.fft.rfft(samples * np.hanning(len(samples))))
-    freqs = np.fft.rfftfreq(len(samples), d=1 / sample_rate)
-    total_energy = float(np.sum(spectrum**2)) + 1e-12
-
-    hum_energy = 0.0
-    for base in (50.0, 60.0):
-        for harmonic in (1, 2):
-            f = base * harmonic
-            band = (freqs > f - 2) & (freqs < f + 2)
-            hum_energy = max(hum_energy, float(np.sum(spectrum[band] ** 2)))
-    return float(min(1.0, hum_energy / total_energy * 40))  # 40 是经验放大系数，让典型电流声落在 0.3~0.8
+    total_energy = 0.0
+    band_energy = np.zeros(4)
+    for start in range(0, len(samples), sample_rate * 4):
+        block = samples[start:start + sample_rate * 4]
+        window = _hanning(len(block))
+        fft_size = max(sample_rate, len(block))
+        spectrum = np.abs(np.fft.rfft(block * window, n=fft_size)) ** 2
+        freqs = np.fft.rfftfreq(fft_size, d=1 / sample_rate)
+        # Normalize window power and weight by duration, including a short final block.
+        weight = len(block) / (fft_size * max(float(np.sum(window ** 2)), 1e-12))
+        total_energy += float(np.sum(spectrum)) * weight
+        for index, frequency in enumerate((50, 100, 60, 120)):
+            band = (freqs > frequency - 2) & (freqs < frequency + 2)
+            band_energy[index] += float(np.sum(spectrum[band])) * weight
+    return float(min(1.0, float(np.max(band_energy)) / max(total_energy, 1e-12) * 40))
 
 
 def _reverb_proxy(samples: np.ndarray, sample_rate: int) -> float:
@@ -509,8 +527,21 @@ def _reverb_proxy(samples: np.ndarray, sample_rate: int) -> float:
 
 
 def analyze(path: Path, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> QualityMetrics:
-    samples = decode_pcm(path, sample_rate)
-    return analyze_samples(samples, sample_rate)
+    return analyze_file(path, sample_rate)[0]
+
+
+def analyze_file(path: Path, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> tuple[QualityMetrics, int]:
+    """Serialize file analysis and map disk PCM; no full-length heap copy is needed.
+
+    Call from a worker thread. Frame RMS summaries still scale with duration, while
+    sample and FFT working buffers are bounded. The mapping closes before cleanup.
+    """
+    with _analysis_lock, _decoded_pcm_file(path, sample_rate) as decoded:
+        samples = np.memmap(decoded, dtype='<f4', mode='r')
+        try:
+            return analyze_samples(samples, sample_rate), len(samples)
+        finally:
+            samples._mmap.close()
 
 
 def analyze_samples(samples: np.ndarray, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> QualityMetrics:
@@ -521,10 +552,20 @@ def analyze_samples(samples: np.ndarray, sample_rate: int = ANALYSIS_SAMPLE_RATE
     """
     duration_ms = int(len(samples) / sample_rate * 1000)
 
-    peak = float(np.max(np.abs(samples))) if len(samples) else 0.0
+    if not len(samples):
+        raise DecodeError('audio contains no samples')
+    peak, squared_sum, clipped = 0.0, 0.0, 0
+    for start in range(0, len(samples), 65536):
+        block = samples[start:start + 65536]
+        magnitude = np.abs(block)
+        peak = max(peak, float(np.max(magnitude)))
+        clipped += int(np.count_nonzero(magnitude > 0.99))
+        squared = block.astype(np.float64)
+        np.square(squared, out=squared)
+        squared_sum += float(np.sum(squared))
     frame_rms = _frame_rms(samples, frame_len=sample_rate // 20, hop=sample_rate // 20)  # 50ms 帧
 
-    overall_rms = float(np.sqrt(np.mean(samples.astype(np.float64) ** 2) + 1e-12))
+    overall_rms = float(np.sqrt(squared_sum / len(samples) + 1e-12))
     noise_floor_rms = float(np.percentile(frame_rms, 10))
     speech_threshold = max(noise_floor_rms * 3, 1e-4)
     speech_coverage = float(np.mean(frame_rms > speech_threshold))
@@ -533,7 +574,7 @@ def analyze_samples(samples: np.ndarray, sample_rate: int = ANALYSIS_SAMPLE_RATE
     speech_rms = float(np.mean(frame_rms[frame_rms > speech_threshold])) if speech_coverage > 0 else overall_rms
     snr_db = _dbfs(speech_rms) - _dbfs(max(noise_floor_rms, 1e-6))
 
-    clipping_ratio = float(np.mean(np.abs(samples) > 0.99)) if len(samples) else 0.0
+    clipping_ratio = clipped / len(samples)
     hum = _hum_probability(samples, sample_rate)
     reverb = _reverb_proxy(samples, sample_rate)
 
@@ -572,24 +613,92 @@ def analyze_samples(samples: np.ndarray, sample_rate: int = ANALYSIS_SAMPLE_RATE
 
 
 def compute_envelope(path: Path, buckets: int = 200, sample_rate: int = ANALYSIS_SAMPLE_RATE) -> list[float]:
-    """把整段录音降采样成 N 个柱子的振幅包络，供前端画波形用。"""
-    samples = decode_pcm(path, sample_rate)
-    if len(samples) == 0:
-        return [0.0] * buckets
+    """Cache small envelopes by source identity; never cache decoded audio."""
+    if buckets < 1:
+        raise ValueError("buckets must be positive")
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        raise DecodeError("audio file missing or unavailable") from exc
+    return list(_cached_envelope(str(path.resolve()), stat.st_ino, stat.st_size,
+                                 stat.st_mtime_ns, stat.st_ctime_ns, buckets, sample_rate))
 
-    abs_samples = np.abs(samples)
-    bucket_size = max(1, len(abs_samples) // buckets)
-    trimmed = abs_samples[: bucket_size * buckets]
-    if len(trimmed) == 0:
-        return [0.0] * buckets
-    reshaped = trimmed.reshape(-1, bucket_size)
-    peaks = reshaped.max(axis=1)
 
-    overall_peak = float(np.max(peaks)) if len(peaks) else 1.0
-    if overall_peak < 1e-6:
-        return [0.06] * len(peaks) + [0.0] * (buckets - len(peaks))
-    normalized = np.clip(peaks / overall_peak, 0.06, 1.0)
-    out = normalized.tolist()
-    if len(out) < buckets:
-        out += [0.0] * (buckets - len(out))
-    return [round(float(v), 3) for v in out[:buckets]]
+@lru_cache(maxsize=64)
+def _cached_envelope(path: str, inode: int, size: int, mtime: int, ctime: int,
+                     buckets: int, sample_rate: int) -> tuple[float, ...]:
+    # File identity arguments invalidate entries after recording or replacement.
+    with _decoded_pcm_file(Path(path), sample_rate) as decoded:
+        count = decoded.stat().st_size // 4
+        used = min(count, buckets)
+        peaks = np.zeros(used, dtype=np.float32)
+        with decoded.open("rb") as audio:
+            for index in range(used):
+                # Include every sample, including the final partial bucket.
+                remaining = (index + 1) * count // used - index * count // used
+                while remaining:
+                    block = np.fromfile(audio, dtype="<f4", count=min(remaining, 65536))
+                    if not len(block):
+                        raise DecodeError("decoded audio is incomplete")
+                    peaks[index] = max(peaks[index], float(np.max(np.abs(block))))
+                    remaining -= len(block)
+    overall_peak = float(peaks.max()) if len(peaks) else 0.0
+    normalized = np.clip(peaks / overall_peak, 0.06, 1.0) if overall_peak >= 1e-6 else np.full(used, 0.06)
+    return tuple(round(float(value), 3) for value in normalized) + (0.0,) * (buckets - used)
+
+
+def enhance_native(source: Path, destination: Path, mode: str) -> tuple[int, int, int]:
+    """Bounded-window spectral subtraction; preserve source rate, channels and frame count."""
+    import wave
+    from app.services import rendering
+    if mode not in ('off', 'light', 'balanced', 'strong'):
+        raise ValueError('unsupported enhancement mode')
+    if mode == 'off':
+        with tempfile.TemporaryDirectory(prefix='cleancut-copy-', dir=destination.parent) as directory:
+            staged = Path(directory) / 'copy.wav'
+            result = rendering.write_render(source, staged, [])
+            with wave.open(str(staged), 'rb') as audio:
+                channels = audio.getnchannels()
+            staged.replace(destination)
+            return result.sample_rate, channels, result.sample_count
+    factor = {'light': 1.2, 'balanced': 1.8, 'strong': 2.4}[mode]
+    with tempfile.TemporaryDirectory(prefix='cleancut-enhance-', dir=destination.parent) as directory:
+        decoded = Path(directory) / 'source.wav'
+        rendering.write_render(source, decoded, [])
+        staged = Path(directory) / 'enhanced.wav'
+        with wave.open(str(decoded), 'rb') as original, wave.open(str(staged), 'wb') as output:
+            rate, channels, frames = original.getframerate(), original.getnchannels(), original.getnframes()
+            output.setparams((channels, 2, rate, 0, 'NONE', 'not compressed'))
+            # Bound FFT working memory independently of the recording length.
+            window_frames = max(120000, rate // 2)
+            overlap = min(rate // 50, window_frames // 4)
+            cursor = 0
+            tail = None
+            written = 0
+            while cursor < frames:
+                end = min(frames, cursor + window_frames)
+                original.setpos(cursor)
+                raw = original.readframes(end - cursor)
+                if len(raw) != (end - cursor) * channels * 2:
+                    raise DecodeError('source audio is incomplete')
+                block = np.frombuffer(raw, dtype='<i2').reshape(-1, channels).astype(np.float32) / 32768
+                for channel in range(channels):
+                    block[:, channel] = spectral_subtract_denoise(block[:, channel], rate, factor)
+                if tail is not None:
+                    count = len(tail)
+                    alpha = np.linspace(0, 1, count, dtype=np.float32)[:, None]
+                    block[:count] = tail * (1 - alpha) + block[:count] * alpha
+                if end < frames:
+                    tail = block[-overlap:].copy()
+                    ready = block[:-overlap]
+                    cursor = end - overlap
+                else:
+                    ready = block
+                    cursor = end
+                pcm = np.rint(np.clip(ready, -1, 32767 / 32768) * 32768).astype('<i2')
+                output.writeframesraw(pcm.tobytes())
+                written += len(ready)
+            if written != frames:
+                raise DecodeError('enhancement changed the source sample count')
+        staged.replace(destination)
+    return rate, channels, frames

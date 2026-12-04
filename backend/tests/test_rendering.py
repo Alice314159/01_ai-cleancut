@@ -83,6 +83,9 @@ def test_manual_cuts_render_exact_samples_and_download(client, recording, isolat
     assert output['version']['durationMs'] == 2500
     assert output['version']['sampleCount'] == RATE * 2.5
     assert output['stale'] is False
+    listed = next(row for row in client.get('/api/sessions').json() if row['id'] == session_id)
+    assert listed['hasRender'] is True
+    assert listed['renderStale'] is False
     assert output['cutRanges'] == [{'startMs': 500, 'endMs': 1000}]
     np.testing.assert_array_equal(read_output(client, session_id, output), np.concatenate([samples[:24000], samples[48000:]]))
     download = client.get(f"/api/sessions/{session_id}/versions/{output['version']['id']}/audio?download=true")
@@ -115,6 +118,8 @@ def test_rerender_uses_uncut_source_and_keeps_old_output(client, recording, isol
     assert first['version']['durationMs'] == second['version']['durationMs'] == 2500
     client.patch(f'/api/sessions/{session_id}/decisions/{decision_id}', json={'accepted': False})
     assert client.get(f'/api/sessions/{session_id}/render').json()['stale'] is True
+    listed = next(row for row in client.get('/api/sessions').json() if row['id'] == session_id)
+    assert listed['renderStale'] is True
     third = client.post(f'/api/sessions/{session_id}/render').json()
     assert third['version']['durationMs'] == 3000
     np.testing.assert_array_equal(read_output(client, session_id, third), samples)
@@ -228,6 +233,8 @@ def test_new_source_marks_previous_render_stale(client, recording, isolated_back
         db.query(RoleAssignment).filter_by(role='RENDER_SOURCE').one().audio_version_id = version.id
         db.commit()
     assert client.get(f'/api/sessions/{session_id}/render').json()['stale'] is True
+    listed = next(row for row in client.get('/api/sessions').json() if row['id'] == session_id)
+    assert listed['renderStale'] is True
 
 
 def test_unready_and_unknown_sessions_are_rejected(client, isolated_backend):

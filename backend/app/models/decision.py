@@ -14,7 +14,7 @@ class EditDecision(Base):
 
     __tablename__ = "edit_decisions"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"d_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"d_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     start_ms: Mapped[int] = mapped_column(Integer)

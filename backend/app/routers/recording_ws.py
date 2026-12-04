@@ -32,7 +32,7 @@ async def recording_socket(ws: WebSocket, session_id: str):
     session = db.get(RecordingSession, session_id)
     # 录后处理会话只接受 POST /import 写入音频；不拒绝的话，导入过程中（甚至导入前的
     # IDLE 窗口）仍能被一路 WS 连上开始"录制"，和导入抢占的临时文件写到同一路径。
-    if session is None or session.capture_status == "STOPPED" or session.capture_mode == "batch":
+    if session is None or session.capture_status == "STOPPED" or session.capture_mode in ("batch", "script"):
         await ws.close(code=4404 if session is None else 4409)
         db.close()
         return
@@ -40,6 +40,10 @@ async def recording_socket(ws: WebSocket, session_id: str):
         db.close()
         return
 
+    sequenced = False
+    next_sequence = 0
+    received_bytes = 0
+    pending_chunk = None
     try:
         while True:
             message = await ws.receive()
@@ -49,7 +53,18 @@ async def recording_socket(ws: WebSocket, session_id: str):
                 db.expire_all()
                 session = db.get(RecordingSession, session_id)
                 if session is not None and session.capture_status in ("RECORDING", "PAUSED"):
-                    await storage.append_chunk(session_id, message["bytes"])
+                    data = message["bytes"]
+                    if sequenced and (pending_chunk is None or pending_chunk.get('sequence') != next_sequence
+                                      or pending_chunk.get('size') != len(data)):
+                        await manager.send_json(session_id, {'type': 'error', 'code': 'chunk_sequence_mismatch'})
+                        continue
+                    await storage.append_chunk(session_id, data)
+                    if sequenced:
+                        received_bytes += len(data)
+                        await manager.send_json(session_id, {'type': 'chunk_ack', 'sequence': next_sequence,
+                                                             'receivedBytes': received_bytes})
+                        next_sequence += 1
+                        pending_chunk = None
                     if session.upload_status != "RECEIVING":
                         session.upload_status = "RECEIVING"
                         db.commit()
@@ -64,6 +79,21 @@ async def recording_socket(ws: WebSocket, session_id: str):
                 except (ValueError, TypeError):
                     await manager.send_json(session_id, {"type": "error", "code": "invalid_json"})
                     continue
+                if payload.get('type') == 'chunk':
+                    if not sequenced or pending_chunk is not None or type(payload.get('sequence')) is not int or type(payload.get('size')) is not int:
+                        await manager.send_json(session_id, {'type': 'error', 'code': 'invalid_chunk_header'})
+                        continue
+                    pending_chunk = payload
+                    continue
+                if payload.get('action') == 'start' and payload.get('protocolVersion') == 2:
+                    sequenced = True
+                if sequenced and payload.get('action') == 'stop':
+                    if pending_chunk is not None or payload.get('chunkCount') != next_sequence or payload.get('totalBytes') != received_bytes:
+                        await manager.send_json(session_id, {'type': 'error', 'code': 'incomplete_upload'})
+                        continue
+                    # Ordered WS frames + per-chunk persistence acknowledgment precede stop.
+                    await manager.send_json(session_id, {'type': 'capture_saved', 'chunkCount': next_sequence,
+                                                         'totalBytes': received_bytes})
                 await _handle_control(db, session_id, payload)
     except WebSocketDisconnect:
         pass

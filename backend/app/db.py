@@ -1,6 +1,8 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, inspect, text
+import time
+
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATABASE_URL
@@ -29,32 +31,24 @@ def init_db() -> None:
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
-    # Existing SQLite installations predate job timestamps. Preserve their insertion order.
-    columns = {column["name"] for column in inspect(engine).get_columns("enhancement_jobs")}
-    if "created_at_ns" not in columns:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE enhancement_jobs ADD COLUMN created_at_ns BIGINT NOT NULL DEFAULT 0"))
-            connection.execute(text("UPDATE enhancement_jobs SET created_at_ns = rowid"))
+    from app.db_migrations import migrate_legacy_schema
 
-    columns = {column["name"] for column in inspect(engine).get_columns("transcript_tokens")}
-    with engine.begin() as connection:
-        if "end_ms" not in columns:
-            connection.execute(text("ALTER TABLE transcript_tokens ADD COLUMN end_ms INTEGER"))
-        if "job_id" not in columns:
-            connection.execute(text("ALTER TABLE transcript_tokens ADD COLUMN job_id VARCHAR"))
+    migrate_legacy_schema(engine)
 
-    columns = {column["name"] for column in inspect(engine).get_columns("render_outputs")}
-    if "transcript_snapshot" not in columns:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE render_outputs ADD COLUMN transcript_snapshot JSON"))
 
-    columns = {column["name"] for column in inspect(engine).get_columns("edit_decisions")}
-    if "revision" not in columns:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE edit_decisions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"))
-
-    with engine.begin() as connection:
-        if "replacement_version_id" not in columns:
-            connection.execute(text("ALTER TABLE edit_decisions ADD COLUMN replacement_version_id VARCHAR"))
-        if "replacement_duration_ms" not in columns:
-            connection.execute(text("ALTER TABLE edit_decisions ADD COLUMN replacement_duration_ms INTEGER"))
+# Record content edits, not background progress polling/transcription updates.
+@event.listens_for(Session, "before_flush")
+def stamp_content_edits(db, flush_context, instances):
+    from app.models import RecordingSession, EditDecision, EditHistory, RenderOutput
+    changed = set()
+    for item in list(db.new) + list(db.dirty) + list(db.deleted):
+        if isinstance(item, (EditDecision, EditHistory, RenderOutput)) and (item not in db.dirty or db.is_modified(item)):
+            changed.add(item.session_id)
+        elif isinstance(item, RecordingSession) and item in db.dirty:
+            state = inspect(item)
+            if any(state.attrs[field].history.has_changes() for field in ("title", "project_id")):
+                changed.add(item.id)
+    for session_id in changed:
+        item = db.get(RecordingSession, session_id)
+        if item is not None and item not in db.deleted:
+            item.last_edited_at_ns = time.time_ns()

@@ -37,6 +37,9 @@ def isolated_backend(tmp_path, monkeypatch):
     monkeypatch.setattr(db_module, "engine", test_engine)
     monkeypatch.setattr(db_module, "SessionLocal", test_session_local)
 
+    from app.services import voice_generation
+    monkeypatch.setattr(voice_generation, "LOCAL_CONFIG_PATH", tmp_path / "test-engine.env")
+
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
     monkeypatch.setattr(config_module, "AUDIO_DIR", audio_dir)

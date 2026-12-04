@@ -11,7 +11,7 @@ class TranscriptToken(Base):
 
     __tablename__ = "transcript_tokens"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"t_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"t_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     text: Mapped[str] = mapped_column(String)

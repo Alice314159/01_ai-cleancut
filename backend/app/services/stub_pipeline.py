@@ -81,13 +81,12 @@ async def on_capture_stop(session_id: str) -> None:
         db.commit()
         await manager.send_json(session_id, {"type": "stage", "stage": "merge", "status": "MERGING"})
 
-        samples = await asyncio.to_thread(audio_analysis.decode_pcm, Path(storage.raw_chunk_path(session_id)))
-        metrics = await asyncio.to_thread(audio_analysis.analyze_samples, samples)
-        duration_ms = int(len(samples) / audio_analysis.ANALYSIS_SAMPLE_RATE * 1000)
+        metrics, sample_count = await asyncio.to_thread(audio_analysis.analyze_file, Path(storage.raw_chunk_path(session_id)))
+        duration_ms = metrics.duration_ms
         original = AudioVersion(
             session_id=session_id, version_type="original", label="原始录音",
             duration_ms=duration_ms,
-            sample_count=round(len(samples) * session.actual_sample_rate / audio_analysis.ANALYSIS_SAMPLE_RATE),
+            sample_count=round(sample_count * session.actual_sample_rate / audio_analysis.ANALYSIS_SAMPLE_RATE),
             sample_rate=session.actual_sample_rate, latency_ms=0,
             engine="capture", engine_version="1.0", determinism="deterministic",
             processing_locality="local", filename="raw.webm",
@@ -162,6 +161,7 @@ async def run_enhancement(job_id: str) -> None:
         session_id = job.session_id
 
         job.status = "PROCESSING"
+        job.progress = 0.1
         session = db.get(RecordingSession, session_id)
         session.processing_status = "PROCESSING"
         chain = [] if job.mode == "off" else ["denoise"]
@@ -176,11 +176,12 @@ async def run_enhancement(job_id: str) -> None:
             db.commit()
             await manager.send_json(session_id, {"type": "enhancement_progress", "jobId": job_id, "progress": 0.35})
 
-            # 强度越高，过减因子越大——真的会影响降噪算法的行为，不是只改个数字
-            over_subtraction = {"light": 1.2, "balanced": 1.8, "strong": 2.4}.get(job.mode, 1.8)
-            denoised_samples = samples.copy() if job.mode == "off" else await asyncio.to_thread(
-                audio_analysis.spectral_subtract_denoise, samples, sample_rate=audio_analysis.ANALYSIS_SAMPLE_RATE, over_subtraction=over_subtraction
+            denoised_path = Path(storage.session_dir(session_id)) / f"denoised_{job_id}.wav"
+            output_rate, output_channels, output_frames = await asyncio.to_thread(
+                audio_analysis.enhance_native, raw_path, denoised_path, job.mode
             )
+            # Protection metrics stay on a common 16 kHz mono analysis timeline.
+            denoised_samples = await asyncio.to_thread(audio_analysis.decode_pcm, denoised_path)
             job.progress = 0.7
             db.commit()
             await manager.send_json(session_id, {"type": "enhancement_progress", "jobId": job_id, "progress": 0.7})
@@ -188,13 +189,14 @@ async def run_enhancement(job_id: str) -> None:
             vp = await asyncio.to_thread(
                 audio_analysis.compute_voice_protection, samples, denoised_samples, sample_rate=audio_analysis.ANALYSIS_SAMPLE_RATE
             )
+            if job.mode == "off":
+                vp.noise_reduction_db = 0.0  # PCM conversion is not noise reduction.
 
-            denoised_path = Path(storage.session_dir(session_id)) / f"denoised_{job_id}.wav"
-            await asyncio.to_thread(audio_analysis.encode_wav, denoised_samples, denoised_path, sample_rate=audio_analysis.ANALYSIS_SAMPLE_RATE)
         except audio_analysis.DecodeError as exc:
             raise RuntimeError(f"无法解码原始音频，未生成增强版本：{exc}") from exc
 
         job.status = "QUALITY_CHECKING"
+        job.progress = 0.9
         session.processing_status = "QUALITY_CHECKING"
         db.commit()
         await manager.send_json(session_id, {"type": "enhancement_progress", "jobId": job_id, "progress": 0.9})
@@ -245,12 +247,12 @@ async def run_enhancement(job_id: str) -> None:
             session_id=session_id,
             version_type="denoised",
             label="未降噪副本" if job.mode == "off" else "降噪版本",
-            duration_ms=int(len(denoised_samples) / audio_analysis.ANALYSIS_SAMPLE_RATE * 1000),
-            sample_count=len(denoised_samples),
-            sample_rate=audio_analysis.ANALYSIS_SAMPLE_RATE,
+            duration_ms=round(output_frames * 1000 / output_rate),
+            sample_count=output_frames,
+            sample_rate=output_rate,
             latency_ms=0,
             engine="pcm_passthrough" if job.mode == "off" else "spectral_subtraction",
-            engine_version="1.0",
+            engine_version="1.0" if job.mode == "off" else "2.0",
             determinism="deterministic",
             processing_locality="local",
             filename=denoised_path.name,
@@ -543,3 +545,22 @@ def recover_interrupted_finalizations():
             temp_path.unlink(missing_ok=True)
 
         db.commit()
+
+
+async def recover_interrupted_recordings():
+    """Finalize audio persisted before a process exit; never leave a stale capture active."""
+    with db_module.SessionLocal() as db:
+        sessions = db.query(RecordingSession).filter(
+            RecordingSession.capture_status.in_(("RECORDING", "PAUSED"))
+        ).all()
+        session_ids = [session.id for session in sessions]
+        for session in sessions:
+            session.capture_status = "STOPPED"
+            db.add(WarningModel(
+                session_id=session.id, scope="session", code="recording_interrupted",
+                message="上次录制因服务退出而中断，仅恢复服务端已收到的音频，请试听确认完整性。",
+                stage="capture",
+            ))
+        db.commit()
+    for session_id in session_ids:
+        await on_capture_stop(session_id)

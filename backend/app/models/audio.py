@@ -11,7 +11,7 @@ class AudioVersion(Base):
 
     __tablename__ = "audio_versions"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"av_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"av_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     version_type: Mapped[str] = mapped_column(String)  # original|normalized|stream_normalized|denoised|master

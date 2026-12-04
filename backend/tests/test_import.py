@@ -64,6 +64,14 @@ class TestImportAudio:
         assert body["liveAnalysisStatus"] == "FINALIZED"
         assert body["uploadStatus"] == "COMPLETED"
         assert body["mimeType"] == "audio/wav"
+        assert body['originalMedia']['filename'] == 'clip.wav'
+        assert body['originalMedia']['sizeBytes'] > 0
+        original = client.get(f"/api/sessions/{session['id']}/original", headers={'Range':'bytes=0-15'})
+        assert original.status_code == 206
+        assert original.content == _wav_bytes(channels=2)[:16]
+        listed = next(row for row in client.get('/api/sessions').json() if row['id'] == session['id'])
+        assert listed['originalMedia']['filename'] == 'clip.wav'
+        assert listed['hasRender'] is False
         assert body["actualSampleRate"] == RATE
         assert body["channelCount"] == 2
         assert body["totalDurationMs"] > 0
@@ -192,3 +200,29 @@ class TestImportAudio:
         with pytest.raises(Exception):
             with client.websocket_connect(f"/ws/recording/{session['id']}"):
                 pass
+
+
+@pytest.mark.parametrize("with_audio", [True, False])
+def test_real_video_import(client, tmp_path, with_audio):
+    """A real MP4 takes the same local editing path; silent video fails honestly."""
+    import subprocess
+    video = tmp_path / "clip.mp4"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10:d=1"]
+    if with_audio:
+        command += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1", "-c:a", "aac"]
+    command += ["-c:v", "mpeg4", "-shortest", str(video)]
+    subprocess.run(command, check=True, capture_output=True, timeout=20)
+    session = create_batch_session(client)
+    result = client.post(f"/api/sessions/{session['id']}/import", files={"file": ("clip.mp4", video.read_bytes(), "video/mp4")})
+    assert result.status_code == 201
+    body = result.json()
+    assert body["liveAnalysisStatus"] == ("FINALIZED" if with_audio else "FAILED")
+    if with_audio:
+        assert body['originalMedia']['hasVideo'] is True
+        assert body['originalMedia']['width'] == 64
+        assert client.get(f"/api/sessions/{session['id']}/original").headers['content-type'] == 'video/mp4'
+        assert 900 <= body["totalDurationMs"] <= 1200
+        versions = client.get(f"/api/sessions/{session['id']}/versions").json()
+        audio = client.get(f"/api/sessions/{session['id']}/versions/{versions[0]['id']}/audio")
+        assert audio.status_code == 200
+        assert audio.content == video.read_bytes()

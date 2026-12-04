@@ -12,7 +12,7 @@ class EnhancementJob(Base):
 
     __tablename__ = "enhancement_jobs"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"job_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"job_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     created_at_ns: Mapped[int] = mapped_column(BigInteger, default=time.time_ns)

@@ -92,19 +92,27 @@ class TestSessionCrud:
         resp = client.get("/api/sessions/rs_does_not_exist")
         assert resp.status_code == 404
 
-    def test_list_sessions_returns_summary_shape(self, client):
+    def test_list_sessions_returns_summary_shape(self, client, isolated_backend):
         client.post("/api/sessions", json={"title": "会话1"})
         client.post("/api/sessions", json={"title": "会话2"})
+        from app.models import RecordingSession
+        with isolated_backend() as db:
+            db.query(RecordingSession).update({RecordingSession.total_duration_ms: 1000})
+            db.commit()
         resp = client.get("/api/sessions")
         assert resp.status_code == 200
         body = resp.json()
         assert len(body) == 2
         for item in body:
-            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus"}
+            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus", "originalMedia", "hasRender", "renderStale", "transcription", "createdAt", "lastEditedAt", "hasVoiceDraft", "emptyDraft"}
 
-    def test_list_sessions_exposes_project_id_for_project_filtering(self, client):
+    def test_list_sessions_exposes_project_id_for_project_filtering(self, client, isolated_backend):
         client.post("/api/sessions", json={"title": "会话1", "projectId": "proj_podcast"})
         client.post("/api/sessions", json={"title": "会话2"})
+        from app.models import RecordingSession
+        with isolated_backend() as db:
+            db.query(RecordingSession).update({RecordingSession.total_duration_ms: 1000})
+            db.commit()
         body = client.get("/api/sessions").json()
         projects = {item["title"]: item["projectId"] for item in body}
         assert projects == {"会话1": "proj_podcast", "会话2": "proj_default"}
@@ -373,6 +381,7 @@ def test_legacy_server_save_is_not_browser_persistence(client, isolated_backend)
     session_id = client.post('/api/sessions', json={}).json()['id']
     with isolated_backend() as db:
         session = db.get(RecordingSession, session_id)
+        session.total_duration_ms = 1000
         session.local_persistence_status = 'PERSISTED'
         session.capture_status = 'STOPPED'
         session.server_merge_status = 'FAILED'
@@ -384,3 +393,65 @@ def test_legacy_server_save_is_not_browser_persistence(client, isolated_backend)
     assert row['captureStatus'] == 'STOPPED'
     assert row['serverMergeStatus'] == 'FAILED'
     assert row['uploadStatus'] == 'RECEIVING'
+
+
+def test_android_client_origin_can_access_backend(client):
+    response = client.options('/api/sessions', headers={
+        'Origin': 'https://appassets.androidplatform.net',
+        'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+    })
+    assert response.status_code == 200
+    assert response.headers['access-control-allow-origin'] == 'https://appassets.androidplatform.net'
+
+
+def test_android_origin_does_not_allow_other_websites(client):
+    response = client.options('/api/sessions', headers={
+        'Origin': 'https://appassets.androidplatform.net.example.com',
+        'Access-Control-Request-Method': 'POST',
+    })
+    assert response.status_code == 400
+    assert 'access-control-allow-origin' not in response.headers
+
+
+def test_session_list_reports_latest_transcription_progress(client, isolated_backend):
+    from app.models import TranscriptionJob
+    sid = client.post('/api/sessions', json={'title': 'progress'}).json()['id']
+    with isolated_backend() as db:
+        job = TranscriptionJob(session_id=sid, source_version_id='test-source', model='base', status='TRANSCRIBING', progress=.42)
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    row = next(item for item in client.get('/api/sessions').json() if item['id'] == sid)
+    assert row['transcription']['status'] == 'TRANSCRIBING'
+    assert row['transcription']['progress'] == .42
+    with isolated_backend() as db:
+        job = db.get(TranscriptionJob, job_id)
+        job.status = 'COMPLETED'
+        job.progress = 1
+        db.commit()
+    row = next(item for item in client.get('/api/sessions').json() if item['id'] == sid)
+    assert row['transcription']['status'] == 'COMPLETED'
+    assert row['transcription']['progress'] == 1
+
+
+def test_session_times_do_not_change_when_read(client, isolated_backend):
+    from app.models import RecordingSession
+    sid=client.post('/api/sessions',json={'title':'timestamp'}).json()['id']
+    with isolated_backend() as db:
+        db.query(RecordingSession).filter_by(id=sid).update({RecordingSession.total_duration_ms: 1000})
+        db.commit()
+    def listed():
+        return next(row for row in client.get('/api/sessions').json() if row['id']==sid)
+    initial=listed()
+    assert initial['createdAt'] is not None
+    assert initial['lastEditedAt'] is None
+    assert client.patch(f'/api/sessions/{sid}',json={'title':'edited'}).status_code==200
+    edited=listed()
+    assert edited['createdAt']==initial['createdAt']
+    assert edited['lastEditedAt'] is not None
+    assert listed()['lastEditedAt']==edited['lastEditedAt']
+    with isolated_backend() as db:
+        session=db.get(RecordingSession,sid)
+        session.created_at_ns=1
+        db.commit()
+    assert listed()['createdAt'] is None

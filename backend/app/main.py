@@ -1,24 +1,20 @@
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import CORS_ORIGINS
-from app.db import init_db
-from app.routers import enhancement, recording_ws, review, sessions, transcription
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    init_db()
-    from app.services.transcription import recover_interrupted_jobs
-    recover_interrupted_jobs()
-    from app.services import render_transcription
-    render_transcription.recover_interrupted_jobs()
-    from app.services.stub_pipeline import recover_interrupted_enhancements, recover_interrupted_finalizations
-    recover_interrupted_enhancements()
-    recover_interrupted_finalizations()
-    yield
+from app.lifecycle import lifespan
+from app.routers import (
+    dialogue,
+    documents,
+    enhancement,
+    recording_ws,
+    review,
+    session_drafts,
+    sessions,
+    transcription,
+    voice_generation,
+    voice_library,
+)
 
 
 app = FastAPI(title="AI CleanCut API", version="2.1.0", lifespan=lifespan)
@@ -31,6 +27,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(session_drafts.router)
+app.include_router(voice_library.router)
+app.include_router(documents.router)
+app.include_router(dialogue.router)
+app.include_router(voice_generation.router)
 app.include_router(sessions.router)
 app.include_router(enhancement.router)
 app.include_router(review.router)

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.environ.get("CLEANCUT_DATA_DIR", str(BASE_DIR / "data")))
 AUDIO_DIR = DATA_DIR / "audio"
 DB_PATH = DATA_DIR / "cleancut.db"
 
@@ -15,6 +15,7 @@ DATABASE_URL = f"sqlite:///{DB_PATH}"
 CORS_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "https://appassets.androidplatform.net",
 ]
 
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
@@ -23,3 +24,7 @@ AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 ASR_MODEL = os.environ.get("CLEANCUT_ASR_MODEL", "base")
 ASR_MODEL_DIR = Path(os.environ.get("CLEANCUT_ASR_MODEL_DIR", str(DATA_DIR / "models")))
 ASR_LOCAL_FILES_ONLY = os.environ.get("CLEANCUT_ASR_OFFLINE", "0") == "1"
+
+# Desktop imports: stream uploads to disk; no fixed ten-minute duration limit.
+MAX_IMPORT_BYTES = max(1, int(os.environ.get("CLEANCUT_MAX_IMPORT_MB", "4096"))) * 1024 * 1024
+MEDIA_PROCESS_TIMEOUT = max(1, int(os.environ.get("CLEANCUT_MEDIA_TIMEOUT_SECONDS", "3600")))

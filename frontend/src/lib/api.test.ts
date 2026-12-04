@@ -88,3 +88,11 @@ describe('api request handling', () => {
     await expect(api.importAudio('s_1', file)).rejects.toThrow('该会话已导入过音频，无法重复导入')
   })
 })
+
+it('uses the mobile shell backend for both HTTP and WebSocket', async () => {
+  vi.stubGlobal('window', { __CLEANCUT_API_BASE__: 'http://192.168.1.10:8001' })
+  vi.resetModules()
+  const mobile = await import('./api')
+  expect(mobile.API_BASE).toBe('http://192.168.1.10:8001')
+  expect(mobile.WS_BASE).toBe('ws://192.168.1.10:8001')
+})

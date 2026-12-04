@@ -35,7 +35,7 @@ class QualityEvent(Base):
 
     __tablename__ = "quality_events"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"qe_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"qe_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     event_type: Mapped[str] = mapped_column(String)
@@ -50,7 +50,7 @@ class LiveSignal(Base):
 
     __tablename__ = "live_signals"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"s_{uuid.uuid4().hex[:6]}")
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: f"s_{uuid.uuid4().hex}")
     session_id: Mapped[str] = mapped_column(ForeignKey("recording_sessions.id"), index=True)
 
     signal_level: Mapped[str] = mapped_column(String)  # weak|medium|strong

@@ -288,3 +288,70 @@ async def test_closed_notification_socket_does_not_fail_capture(isolated_backend
             assert db.get(RecordingSession, session_id).live_analysis_status == 'FINALIZED'
     finally:
         manager.disconnect(session_id, socket)
+
+
+def test_transcript_ids_keep_uuid_entropy(isolated_backend, monkeypatch):
+    """UUIDs sharing six leading hex digits must both publish successfully."""
+    import uuid
+    session_id = _create_session(isolated_backend)
+    ids = iter([uuid.UUID('abcdef00000040008000000000000001'),
+                uuid.UUID('abcdef00000040008000000000000002')])
+    monkeypatch.setattr(uuid, 'uuid4', lambda: next(ids))
+    with isolated_backend() as db:
+        db.add_all([TranscriptToken(session_id=session_id, text='one', start_ms=0, end_ms=100, seq=0),
+                    TranscriptToken(session_id=session_id, text='two', start_ms=100, end_ms=200, seq=1)])
+        db.commit()
+        assert db.query(TranscriptToken).count() == 2
+
+
+def test_sessions_sort_by_creation_time_not_random_id(isolated_backend):
+    with isolated_backend() as db:
+        db.add_all([RecordingSession(id='rs_zzzzzz', title='older', created_at_ns=1, total_duration_ms=1000),
+                    RecordingSession(id='rs_aaaaaa', title='newer', created_at_ns=2, total_duration_ms=1000)])
+        db.commit()
+    from app.main import app
+    with TestClient(app) as client:
+        assert [s['title'] for s in client.get('/api/sessions').json()] == ['newer', 'older']
+
+
+def test_legacy_sessions_gain_stable_creation_order(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy_sessions.db'}")
+    with engine.begin() as connection:
+        connection.execute(text('CREATE TABLE recording_sessions (id TEXT PRIMARY KEY)'))
+        connection.execute(text("INSERT INTO recording_sessions (id) VALUES ('rs_z'), ('rs_a')"))
+    monkeypatch.setattr(db_module, 'engine', engine)
+    db_module.init_db()
+    db_module.init_db()
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            'SELECT id FROM recording_sessions ORDER BY created_at_ns DESC'
+        )).scalars().all() == ['rs_a', 'rs_z']
+    engine.dispose()
+
+
+@pytest.mark.parametrize('status', ['RECORDING', 'PAUSED'])
+def test_startup_recovers_interrupted_capture(isolated_backend, clean_webm_file, status):
+    session_id = _create_session(isolated_backend, capture_status=status)
+    _put_audio(session_id, clean_webm_file)
+    from app.main import app
+    with TestClient(app) as client:
+        session = client.get(f'/api/sessions/{session_id}').json()
+        assert session['captureStatus'] == 'STOPPED'
+        assert session['liveAnalysisStatus'] == 'FINALIZED'
+        assert session['totalDurationMs'] > 0
+        assert any(w['code'] == 'recording_interrupted' for w in session['warnings'])
+    with TestClient(app) as client:
+        assert len(client.get(f'/api/sessions/{session_id}/versions').json()) == 1
+        session = client.get(f'/api/sessions/{session_id}').json()
+        assert sum(w['code'] == 'recording_interrupted' for w in session['warnings']) == 1
+        assert client.delete(f'/api/sessions/{session_id}').status_code == 204
+        assert client.get(f'/api/sessions/{session_id}/decisions').status_code == 404
+        assert client.get(f'/api/sessions/{session_id}/transcript').status_code == 404
+
+
+def test_startup_discards_interrupted_recording_without_any_audio(isolated_backend):
+    session_id = _create_session(isolated_backend, capture_status='RECORDING')
+    from app.main import app
+    with TestClient(app) as client:
+        assert client.get(f'/api/sessions/{session_id}').status_code == 404
+        assert client.get('/api/sessions').json() == []

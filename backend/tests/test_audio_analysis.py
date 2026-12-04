@@ -194,3 +194,155 @@ class TestSelfSimilarity:
             clean_audio_samples, audio_analysis.ANALYSIS_SAMPLE_RATE, 1000, 1001, lookback_ms=1000
         )
         assert result is None
+
+
+def test_envelope_includes_final_sample_and_handles_short_audio(tmp_path):
+    path = tmp_path / 'tail.wav'
+    samples = np.zeros(103, dtype=np.float32)
+    samples[-1] = 0.9
+    audio_analysis.encode_wav(samples, path)
+    envelope = audio_analysis.compute_envelope(path, buckets=10)
+    assert len(envelope) == 10
+    assert envelope[-1] == 1.0
+    short = audio_analysis.compute_envelope(path, buckets=200)
+    assert len(short) == 200
+    assert short[102] == 1.0
+    assert short[103:] == [0.0] * 97
+
+
+def test_envelope_cache_invalidates_when_source_changes(tmp_path, monkeypatch):
+    path = tmp_path / 'changing.wav'
+    samples = np.zeros(1000, dtype=np.float32)
+    samples[0] = 0.8
+    audio_analysis.encode_wav(samples, path)
+    real_run = audio_analysis._run_ffmpeg
+    calls = []
+    def track(*args, **kwargs):
+        calls.append(1)
+        return real_run(*args, **kwargs)
+    monkeypatch.setattr(audio_analysis, '_run_ffmpeg', track)
+    first = audio_analysis.compute_envelope(path, buckets=10)
+    first[0] = 0  # Callers cannot mutate the cached envelope.
+    assert audio_analysis.compute_envelope(path, buckets=10)[0] == 1.0
+    assert len(calls) == 1
+    replacement = np.zeros(2000, dtype=np.float32)
+    replacement[-1] = 0.8
+    audio_analysis.encode_wav(replacement, path)
+    assert audio_analysis.compute_envelope(path, buckets=10)[-1] == 1.0
+    assert len(calls) == 2
+
+
+def test_batched_frame_rms_matches_direct_reference():
+    samples = np.random.default_rng(4).normal(0, .1, 200_000).astype(np.float32)
+    frame_len, hop = 1024, 32
+    expected = np.array([np.sqrt(np.mean(samples[i:i + frame_len].astype(np.float64) ** 2) + 1e-12)
+                         for i in range(0, len(samples) - frame_len + 1, hop)])
+    np.testing.assert_allclose(audio_analysis._frame_rms(samples, frame_len, hop), expected, rtol=1e-12)
+
+
+def test_disk_decode_matches_float_pcm_and_cleans_temp_files(tmp_path, monkeypatch):
+    path = tmp_path / 'pcm.wav'
+    samples = np.linspace(-.9, .9, 1000, dtype=np.float32)
+    audio_analysis.encode_wav(samples, path)
+    monkeypatch.setattr(audio_analysis.tempfile, 'tempdir', str(tmp_path))
+    actual = audio_analysis.decode_pcm(path)
+    expected = (samples * 32767).astype(np.int16).astype(np.float32) / 32768
+    np.testing.assert_array_equal(actual, expected)
+    assert not list(tmp_path.glob('cleancut-pcm-*'))
+
+
+@pytest.mark.parametrize('rate', [44100, 48000])
+def test_native_enhancement_preserves_stereo_rate_and_duration(tmp_path, rate):
+    import wave
+    t = np.arange(rate * 3) / rate
+    samples = np.column_stack([.3 * np.sin(2 * np.pi * 220 * t), .25 * np.sin(2 * np.pi * 730 * t)])
+    pcm = np.rint(samples * 32767).astype('<i2')
+    source, output = tmp_path / 'stereo.wav', tmp_path / 'enhanced.wav'
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((2, 2, rate, 0, 'NONE', 'not compressed')); audio.writeframes(pcm.tobytes())
+    assert audio_analysis.enhance_native(source, output, 'balanced') == (rate, 2, len(pcm))
+    with wave.open(str(output), 'rb') as audio:
+        assert (audio.getframerate(), audio.getnchannels(), audio.getnframes()) == (rate, 2, len(pcm))
+        actual = np.frombuffer(audio.readframes(len(pcm)), dtype='<i2').reshape(-1, 2)
+    frequencies = np.fft.rfftfreq(len(actual), 1 / rate)
+    peaks = [frequencies[np.argmax(np.abs(np.fft.rfft(actual[:, channel])))] for channel in (0, 1)]
+    assert abs(peaks[0] - 220) < 1 and abs(peaks[1] - 730) < 1
+
+
+def test_native_window_overlap_does_not_duplicate_or_drop_samples(tmp_path, monkeypatch):
+    import wave
+    source, output = tmp_path / 'source.wav', tmp_path / 'out.wav'
+    pcm = (np.arange(300123) % 20000 - 10000).astype('<i2')
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((1, 2, 48000, 0, 'NONE', 'not compressed')); audio.writeframes(pcm.tobytes())
+    lengths = []
+    def identity(samples, *args):
+        lengths.append(len(samples)); return samples.copy()
+    monkeypatch.setattr(audio_analysis, 'spectral_subtract_denoise', identity)
+    audio_analysis.enhance_native(source, output, 'balanced')
+    with wave.open(str(output), 'rb') as audio:
+        actual = np.frombuffer(audio.readframes(audio.getnframes()), dtype='<i2')
+    np.testing.assert_array_equal(actual, pcm)
+    assert len(lengths) >= 3 and max(lengths) <= 120000
+
+
+def test_native_off_is_pcm_passthrough(tmp_path):
+    import wave
+    pcm = np.arange(-2000, 2000, dtype='<i2').reshape(-1, 2)
+    source, output = tmp_path / 'source.wav', tmp_path / 'copy.wav'
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((2, 2, 44100, 0, 'NONE', 'not compressed')); audio.writeframes(pcm.tobytes())
+    audio_analysis.enhance_native(source, output, 'off')
+    with wave.open(str(output), 'rb') as audio:
+        assert audio.readframes(audio.getnframes()) == pcm.tobytes()
+
+
+def test_file_analysis_uses_disk_mapping_and_cleans_it_on_failure(clean_webm_file, tmp_path, monkeypatch):
+    monkeypatch.setattr(audio_analysis.tempfile, 'tempdir', str(tmp_path))
+    expected_samples = audio_analysis.decode_pcm(clean_webm_file)
+    expected = audio_analysis.analyze_samples(expected_samples)
+    def no_full_read(*args, **kwargs):
+        raise AssertionError('full PCM heap allocation')
+    monkeypatch.setattr(np, 'fromfile', no_full_read)
+    actual, count = audio_analysis.analyze_file(clean_webm_file)
+    assert actual == expected
+    assert count == len(expected_samples)
+    assert not list(tmp_path.glob('cleancut-pcm-*'))
+    def fail_analysis(samples, rate):
+        assert isinstance(samples, np.memmap)
+        raise RuntimeError('analysis failed')
+    monkeypatch.setattr(audio_analysis, 'analyze_samples', fail_analysis)
+    with pytest.raises(RuntimeError, match='analysis failed'):
+        audio_analysis.analyze_file(clean_webm_file)
+    assert not list(tmp_path.glob('cleancut-pcm-*'))
+
+
+@pytest.mark.parametrize('frequency', [50, 60, 100, 120])
+def test_long_hum_detection_uses_bounded_fft_and_checks_entire_recording(frequency, monkeypatch):
+    rate = 16000
+    t = np.arange(rate * 25) / rate
+    clean = (.2 * np.sin(2 * np.pi * 330 * t)).astype(np.float32)
+    noisy = clean.copy()
+    # The hum starts after the first analysis window, so sampling only the start fails.
+    noisy[rate * 8:] += .1 * np.sin(2 * np.pi * frequency * t[rate * 8:])
+    fft = np.fft.rfft
+    lengths = []
+    def bounded_fft(values, *args, **kwargs):
+        lengths.append(len(values))
+        assert len(values) <= 4 * rate
+        return fft(values, *args, **kwargs)
+    monkeypatch.setattr(np.fft, 'rfft', bounded_fft)
+    assert audio_analysis._hum_probability(clean, rate) < .3
+    assert audio_analysis._hum_probability(noisy, rate) > .3
+    assert len(lengths) > 2
+
+
+def test_block_statistics_include_partial_tail_and_match_direct_measurements():
+    rate = 16000
+    samples = np.random.default_rng(42).normal(0, .1, 200123).astype(np.float32)
+    samples[-123:] = 1.0
+    result = audio_analysis.analyze_samples(samples, rate)
+    rms = np.sqrt(np.mean(samples.astype(np.float64) ** 2) + 1e-12)
+    assert result.integrated_lufs == round(audio_analysis._dbfs(rms) - 3, 1)
+    assert result.true_peak_dbtp == 0
+    assert result.clipping_ratio == round(123 / len(samples), 4)

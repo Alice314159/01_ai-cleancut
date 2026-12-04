@@ -8,3 +8,14 @@ frontend/*.tsbuildinfo
 .DS_Store
 
 .run/
+
+mobile/.build/
+mobile/.keys/
+mobile/dist/
+mobile/android/assets/index.html
+
+desktop/.build/
+desktop/dist/
+
+.env.local
+.voice-engines/

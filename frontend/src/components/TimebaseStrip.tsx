@@ -1,3 +1,4 @@
+import { uiText, useLocale } from "../lib/i18n"
 import type { AudioVersion, RoleAssignment } from '../types/api'
 
 /**
@@ -20,6 +21,7 @@ export function TimebaseStrip({
   versions: AudioVersion[]
   roles: RoleAssignment[]
 }) {
+  useLocale()
   const byId = new Map(versions.map((v) => [v.id, v]))
   const find = (r: RoleAssignment['role']) => roles.find((x) => x.role === r)
 
@@ -30,11 +32,11 @@ export function TimebaseStrip({
   const rdVersion = render && byId.get(render.audioVersionId)
 
   return (
-    <div className="timebase" role="status" aria-label="音频版本角色">
+    <div className="timebase" role="status" aria-label={uiText("音频版本角色")}>
       <div className="timebase__slot">
-        <span className="timebase__key">时间基准</span>
+        <span className="timebase__key">{uiText("时间基准")}</span>
         <span className="timebase__val">{tbVersion?.versionType ?? '—'}</span>
-        <span className="timebase__lock" title="冻结后不可变更">
+        <span className="timebase__lock" title={uiText("冻结后不可变更")}>
           ▮
         </span>
       </div>
@@ -42,12 +44,10 @@ export function TimebaseStrip({
       <div className="timebase__sep" />
 
       <div className="timebase__slot">
-        <span className="timebase__key">试听 / 渲染</span>
+        <span className="timebase__key">{uiText("试听 / 渲染")}</span>
         <span className="timebase__val" title={rdVersion?.id}>{rdVersion?.versionType ?? '—'}</span>
         {render?.upgradedFrom && (
-          <span className="timebase__up" title="音频源已更新；之前生成的成片需要重新生成才能反映新版本">
-            ↑ 源已更新
-          </span>
+          <span className="timebase__up" title={uiText("音频源已更新；之前生成的成片需要重新生成才能反映新版本")}>{uiText("↑ 源已更新")}</span>
         )}
       </div>
 
@@ -55,7 +55,7 @@ export function TimebaseStrip({
         <>
           <div className="timebase__sep" />
           <span className="timebase__note">
-            {!rdVersion || !tbVersion ? '音频源尚未就绪' : '与基准不同版本 · 剪辑时间仍按完整录音计算'}
+            {!rdVersion || !tbVersion ? uiText("音频源尚未就绪") : uiText("与基准不同版本 · 剪辑时间仍按完整录音计算")}
           </span>
         </>
       )}

@@ -1,3 +1,4 @@
+import { uiText } from './i18n'
 /** 时间码统一 mm:ss.mmm——三位毫秒，因为切点精度目标就在毫秒量级。 */
 export function tc(ms: number): string {
   const sign = ms < 0 ? '-' : ''
@@ -13,7 +14,7 @@ export function dur(ms: number): string {
   const total = Math.round(ms / 1000)
   const m = Math.floor(total / 60)
   const s = total % 60
-  return m > 0 ? `${m} 分 ${String(s).padStart(2, '0')} 秒` : `${s} 秒`
+  return m > 0 ? uiText('{0} 分 {1} 秒', [m, String(s).padStart(2, '0')]) : uiText('{0} 秒', [s])
 }
 
 export function pct(v: number, digits = 1): string {

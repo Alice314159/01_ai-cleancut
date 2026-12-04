@@ -202,3 +202,17 @@ def test_legacy_decisions_migrate_without_losing_choices(tmp_path, monkeypatch):
     with engine.connect() as connection:
         assert connection.execute(text('SELECT accepted, revision, replacement_version_id, replacement_duration_ms FROM edit_decisions')).one() == (0, 7, None, None)
     engine.dispose()
+
+
+def test_render_records_sample_exact_timeline_with_replacement(client, recording):
+    sid = recording[0]
+    assert upload(client, recording).status_code == 201
+    result = client.post(f'/api/sessions/{sid}/render').json()
+    timeline = result['timeline']
+    assert [piece['kind'] for piece in timeline] == ['original', 'replacement', 'original']
+    assert timeline[0]['output_start_frame'] == 0
+    assert timeline[-1]['output_end_frame'] == result['version']['sampleCount']
+    assert all(a['output_end_frame'] == b['output_start_frame'] for a, b in zip(timeline, timeline[1:]))
+    assert timeline[1]['source_start_frame'] == round(.5 * RATE)
+    assert timeline[1]['source_end_frame'] == round(1 * RATE)
+    assert timeline[1]['output_end_frame'] - timeline[1]['output_start_frame'] == round(.25 * RATE)
