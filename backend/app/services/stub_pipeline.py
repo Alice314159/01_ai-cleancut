@@ -1,5 +1,6 @@
 """录音分析、谱减法增强与声学候选复核；剪辑渲染在 rendering.py。"""
 import asyncio
+import logging
 from weakref import WeakValueDictionary
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from app.services import audio_analysis, diarization, storage, transcription
 from app.ws.connection_manager import manager
 
 # 终态化成功后自动排队的转写任务；保留强引用避免任务在完成前被 GC。
+logger = logging.getLogger(__name__)
 _auto_transcription_tasks: set[asyncio.Task] = set()
 
 # 增强任务处于这几个状态时视为"活动中"；用于重启恢复和删除会话前的活动任务检查。
@@ -81,7 +83,7 @@ def clock_drift_report(decoded_samples: int, client_recorded_ms: int | None,
     }
 
 
-async def on_capture_stop(session_id: str) -> None:
+async def on_capture_stop(session_id: str, resume: bool = False) -> None:
     """
     Analyze persisted capture; publish readiness only for decodable audio.
 
@@ -97,7 +99,9 @@ async def on_capture_stop(session_id: str) -> None:
         db.rollback()
         db.execute(text("BEGIN IMMEDIATE"))
         session = db.get(RecordingSession, session_id)
-        if session is None or session.live_analysis_status in ("FINALIZED", "FINALIZING"):
+        # resume=True 只在启动恢复时使用：接手上一个进程留下的 FINALIZING
+        busy = ("FINALIZED",) if resume else ("FINALIZED", "FINALIZING")
+        if session is None or session.live_analysis_status in busy:
             db.rollback()
             return
         session.capture_status = "STOPPED"
@@ -184,6 +188,45 @@ def schedule_speaker_analysis(session_id: str) -> asyncio.Task:
 def recover_speaker_analysis() -> None:
     for session_id in diarization.recover_interrupted():
         schedule_speaker_analysis(session_id)
+
+
+_resumed_tasks: set[asyncio.Task] = set()
+
+
+def _keep(task: asyncio.Task) -> None:
+    _resumed_tasks.add(task)
+    task.add_done_callback(_resumed_tasks.discard)
+
+
+def resume_after_restart() -> dict[str, list[str]]:
+    """
+    服务启动时调用（需要在事件循环里）：清理上一个进程留下的中间状态，并把被中断的
+    录后分析、转写、增强、成片转写、说话人区分重新排队。每项最多自动续跑一次。
+    任务都是从头重跑，结果仍在最后一步原子发布，所以不会出现半成品。
+    """
+    from app.services import render_jobs, render_transcription
+
+    resumed = {
+        "render": render_jobs.recover_interrupted(),
+        "transcription": transcription.recover_interrupted_jobs(),
+        "render_transcription": render_transcription.recover_interrupted_jobs(),
+        "enhancement": recover_interrupted_enhancements(),
+        "finalization": recover_interrupted_finalizations(),
+    }
+    for session_id in resumed["finalization"]:
+        _keep(asyncio.create_task(on_capture_stop(session_id, resume=True)))
+    for job_id in resumed["enhancement"]:
+        _keep(asyncio.create_task(run_enhancement(job_id)))
+    for job_id in resumed["transcription"]:
+        _keep(asyncio.create_task(asyncio.to_thread(transcription.run_transcription, job_id)))
+    for job_id in resumed["render"]:
+        _keep(asyncio.create_task(asyncio.to_thread(render_jobs.run, job_id)))
+    for job_id in resumed["render_transcription"]:
+        _keep(asyncio.create_task(asyncio.to_thread(render_transcription.run, job_id)))
+    recover_speaker_analysis()
+    if any(resumed.values()):
+        logger.info("重启后自动续跑：%s", {k: len(v) for k, v in resumed.items() if v})
+    return resumed
 
 
 def _auto_start_transcription(session_id: str, source_version_id: str) -> None:
@@ -580,34 +623,56 @@ async def simulate_capture_signals(session_id: str, stop_event: asyncio.Event) -
         db.close()
 
 
-def recover_interrupted_enhancements():
-    """Single-worker startup cleanup; keep published files and role assignments."""
+def recover_interrupted_enhancements() -> list[str]:
+    """
+    启动时调用；已发布的文件和角色不动。中断的任务标记失败，未超过续跑上限的
+    按相同参数另建新任务排队，返回新任务 id。
+    """
+    resumed = []
     with db_module.SessionLocal() as db:
         jobs = db.query(EnhancementJob).filter(EnhancementJob.status.in_(ACTIVE_ENHANCEMENT_STATUSES)).all()
         for job in jobs:
             job.status = "FAILED"
-            job.error_message = "服务重启中断了增强，请重试。此前音频版本已保留。"
             session = db.get(RecordingSession, job.session_id)
-            if session:
-                session.processing_status = "FAILED"
+            if job.resume_count < transcription.MAX_RESUMES:
+                job.error_message = "服务重启中断了增强，已自动重新开始。"
+                clone = EnhancementJob(session_id=job.session_id, mode=job.mode, status="QUEUED", progress=0.0,
+                                       declip_mode=job.declip_mode, dereverb=job.dereverb, resume_count=job.resume_count + 1)
+                db.add(clone)
+                db.flush()
+                resumed.append(clone.id)
+                if session:
+                    session.processing_status = "QUEUED"
+            else:
+                job.error_message = "服务重启中断了增强，请重试。此前音频版本已保留。"
+                if session:
+                    session.processing_status = "FAILED"
         db.commit()
+    return resumed
 
 
-def recover_interrupted_finalizations():
+def recover_interrupted_finalizations() -> list[str]:
     """
     服务重启时清理两类只应该在单次请求/任务生命周期内短暂存在、不该跨进程重启存活的
     中间状态，否则前端会看到一个永远不会自己变化的会话：
 
     - live_analysis_status == FINALIZING：on_capture_stop 的解码/质量分析被异常中断；
-      raw 音频已经是最终内容，按现有解码失败语义标记 FAILED，用户可重新录制/导入。
+      raw 音频已经是最终内容，而且分析结果只在最后一次提交里写入，可以整体重跑：
+      未超过续跑上限的保持 FINALIZING 并返回会话 id，由调用方以 resume=True 重跑；
+      超过上限的按解码失败语义标记 FAILED，用户可重新录制/导入。
     - capture_status == IMPORTING：导入接口的上传或发布阶段被异常中断；这一步还没有
       调用过 on_capture_stop（否则 capture_status 早被改成 STOPPED 了），
       真正发布的 raw.webm 还不存在或仍是旧内容，直接退回 IDLE 允许重新导入，
       顺带清掉可能残留的临时文件。
     """
+    resumed = []
     with db_module.SessionLocal() as db:
         finalizing = db.query(RecordingSession).filter(RecordingSession.live_analysis_status == "FINALIZING").all()
         for session in finalizing:
+            if session.finalize_resumes < transcription.MAX_RESUMES:
+                session.finalize_resumes += 1
+                resumed.append(session.id)
+                continue
             session.capture_status = "STOPPED"
             session.live_analysis_status = "FAILED"
             session.server_merge_status = "FAILED"
@@ -624,3 +689,4 @@ def recover_interrupted_finalizations():
             temp_path.unlink(missing_ok=True)
 
         db.commit()
+    return resumed

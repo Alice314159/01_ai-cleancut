@@ -16,15 +16,8 @@ from app.routers import chapters, enhancement, recording_ws, review, sessions, s
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    from app.services.transcription import recover_interrupted_jobs
-    recover_interrupted_jobs()
-    from app.services import render_transcription
-    render_transcription.recover_interrupted_jobs()
-    from app.services.stub_pipeline import recover_interrupted_enhancements, recover_interrupted_finalizations
-    recover_interrupted_enhancements()
-    recover_interrupted_finalizations()
-    from app.services.stub_pipeline import recover_speaker_analysis
-    recover_speaker_analysis()
+    from app.services.stub_pipeline import resume_after_restart
+    resume_after_restart()
     from app.routers.recording_ws import recover_reconnecting_sessions
     recover_reconnecting_sessions()
     yield

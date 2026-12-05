@@ -140,6 +140,12 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
     ).first():
         db.rollback()
         raise HTTPException(status_code=409, detail="成片正在转写，请等待完成再删除")
+    from app.models import RenderJob
+    from app.services import render_jobs
+    if db.query(RenderJob.id).filter_by(session_id=session_id).filter(RenderJob.status.in_(render_jobs.ACTIVE_STATUSES)).first():
+        db.rollback()
+        raise HTTPException(status_code=409, detail="正在生成成片，请等待完成再删除")
+    db.query(RenderJob).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(RenderTranscriptionJob).filter_by(session_id=session_id).delete(synchronize_session=False)
     db.query(Chapter).filter_by(session_id=session_id).delete(synchronize_session=False)
     job_ids = [row[0] for row in db.query(EnhancementJob.id).filter_by(session_id=session_id).all()]

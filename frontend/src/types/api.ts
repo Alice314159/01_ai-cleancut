@@ -251,6 +251,19 @@ export interface TranscriptToken {
   speaker?: number | null
 }
 
+/** 后台生成成片任务 */
+export interface RenderJob {
+  id: string
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  stage: 'queued' | 'decode' | 'cut' | 'loudness' | 'publish' | 'done'
+  progress: number
+  smoothCuts: boolean
+  loudnessTarget?: string | null
+  errorCode?: number | null
+  errorMessage?: string | null
+  outputVersionId?: string | null
+}
+
 export interface RenderOutput {
   transcriptionJob?: TranscriptionJob | null
   transcriptReady?: boolean

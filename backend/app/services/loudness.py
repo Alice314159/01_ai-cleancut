@@ -6,12 +6,15 @@
 宁可响度略低于目标，也不引入削波，结果里会如实报告实际达到的响度。
 测量用 ffmpeg 的 loudnorm 滤镜（只测量，不使用它的输出）。
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import threading
 import wave
 
 import numpy as np
@@ -43,19 +46,48 @@ class LoudnessResult:
     limited_by: str | None
 
 
-def measure(path: Path) -> tuple[float | None, float | None]:
-    """返回 (积分响度 LUFS, 真峰值 dBTP)；静音返回 (None, None)。"""
+def _duration_ms(path: Path) -> int | None:
     try:
-        result = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-vn",
-             "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-            capture_output=True, timeout=300,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise LoudnessError("响度测量失败或超时") from exc
-    if result.returncode:
-        raise LoudnessError("响度测量失败")
-    stderr = result.stderr.decode("utf-8", errors="ignore")
+        with wave.open(str(path), "rb") as audio:
+            return round(audio.getnframes() * 1000 / audio.getframerate())
+    except (wave.Error, EOFError, OSError, ZeroDivisionError):
+        return None
+
+
+def measure(path: Path, progress: Callable[[float], None] | None = None) -> tuple[float | None, float | None]:
+    """
+    返回 (积分响度 LUFS, 真峰值 dBTP)；静音返回 (None, None)。
+    progress(0–1) 按 ffmpeg 的 -progress 输出汇报；超时按时长放宽（基础 300 秒 + 每分钟音频 30 秒）。
+    """
+    duration_ms = _duration_ms(path)
+    timeout = 300 + (duration_ms or 0) / 2000
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-progress", "pipe:1", "-i", str(path), "-vn",
+               "-af", "loudnorm=print_format=json", "-f", "null", "-"]
+    # 测量结果在 stderr 末尾：写到临时文件，避免两个管道互相堵住
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, text=True)
+        except OSError as exc:
+            raise LoudnessError("响度测量失败") from exc
+        timed_out = threading.Event()
+        timer = threading.Timer(timeout, lambda: (timed_out.set(), process.kill()))
+        timer.start()
+        try:
+            for line in process.stdout:
+                if progress and duration_ms and line.startswith("out_time_us="):
+                    value = line.split("=", 1)[1].strip()
+                    if value.isdigit():
+                        progress(min(1.0, int(value) / 1000 / duration_ms))
+            returncode = process.wait()
+        finally:
+            timer.cancel()
+            process.stdout.close()
+        if timed_out.is_set():
+            raise LoudnessError("响度测量超时")
+        if returncode:
+            raise LoudnessError("响度测量失败")
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", errors="ignore")
     match = None
     for match in re.finditer(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr):
         pass
@@ -88,7 +120,7 @@ def plan_gain(input_lufs: float | None, input_peak: float | None, target: str) -
     return gain, limited
 
 
-def apply_gain(source: Path, destination: Path, gain_db: float) -> None:
+def apply_gain(source: Path, destination: Path, gain_db: float, progress: Callable[[float], None] | None = None) -> None:
     """16-bit PCM WAV 按块乘以线性增益，保持声道、采样率和样本数不变。"""
     factor = 10 ** (gain_db / 20)
     with wave.open(str(source), "rb") as audio, wave.open(str(destination), "wb") as output:
@@ -97,18 +129,23 @@ def apply_gain(source: Path, destination: Path, gain_db: float) -> None:
         output.setnchannels(audio.getnchannels())
         output.setsampwidth(2)
         output.setframerate(audio.getframerate())
+        total, done = max(1, audio.getnframes()), 0
         while data := audio.readframes(65536):
             pcm = np.frombuffer(data, dtype="<i2").astype(np.float64) * factor
             output.writeframesraw(np.clip(np.rint(pcm), -32768, 32767).astype("<i2").tobytes())
+            done += len(data) // (2 * audio.getnchannels())
+            if progress:
+                progress(done / total)
 
 
-def normalize(source: Path, destination: Path, target: str) -> LoudnessResult:
+def normalize(source: Path, destination: Path, target: str, progress: Callable[[float], None] | None = None) -> LoudnessResult:
+    """progress(0–1)：测量约占 85%，套用增益约占 15%。"""
     if target not in TARGETS:
         raise LoudnessError(f"未知的响度目标：{target}")
     target_lufs = TARGETS[target][0]
-    input_lufs, input_peak = measure(source)
+    input_lufs, input_peak = measure(source, (lambda f: progress(0.85 * f)) if progress else None)
     gain, limited = plan_gain(input_lufs, input_peak, target)
-    apply_gain(source, destination, gain)
+    apply_gain(source, destination, gain, (lambda f: progress(0.85 + 0.15 * f)) if progress else None)
     return LoudnessResult(
         target=target, target_lufs=target_lufs, input_lufs=input_lufs, input_true_peak_db=input_peak,
         gain_db=round(gain, 2), output_lufs=None if input_lufs is None else round(input_lufs + gain, 2),

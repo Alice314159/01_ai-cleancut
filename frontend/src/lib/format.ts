@@ -103,6 +103,10 @@ export const GRADE_LABEL: Record<string, string> = {
   UNUSABLE: '不可用',
 }
 
+export const RENDER_STAGE_LABEL: Record<string, string> = {
+  queued: '排队中', decode: '解码音频', cut: '剪接', loudness: '响度标准化', publish: '保存成片', done: '完成',
+}
+
 /** 说话人编号 → “说话人 A”；与后端导出的字幕/文本一致。 */
 export function speakerName(speaker: number, names?: Record<string, string> | null): string {
   const custom = names?.[String(speaker)]

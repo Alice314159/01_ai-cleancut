@@ -1,10 +1,12 @@
 """Render accepted cuts from an uncut source, preserving its rate and channels."""
 from dataclasses import dataclass
+from collections.abc import Callable
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import uuid
 import wave
 
@@ -22,6 +24,52 @@ from app.services import loudness, storage, transcript_export
 # COMPRESS_SILENCE 的区间本身就是"停顿中间要删掉的部分"（两侧余量已在生成时留好）。
 DELETE_ACTIONS = {"DELETE_REPETITION", "DELETE_STUTTER", "DELETE_FILLER", "DELETE_SELECTION", "COMPRESS_SILENCE"}
 ACTIVE_JOBS = ["QUEUED", "PROCESSING", "QUALITY_CHECKING"]
+
+
+# 进度回调：progress(stage, fraction)，stage 为 decode / cut / loudness / publish，fraction 为该阶段内 0–1
+Progress = Callable[[str, float], None]
+
+
+def _noop(stage: str, fraction: float) -> None:
+    pass
+
+
+def decode_to_wav(source: Path, decoded: Path, duration_ms: int | None = None, progress: Progress = _noop,
+                  stage: str = "decode") -> None:
+    """
+    解码为 16-bit PCM WAV。读 ffmpeg 自己的 -progress 输出汇报进度；超时按时长放宽
+    （基础 120 秒 + 每分钟音频 30 秒），到时直接结束进程。
+    """
+    timeout = 120 + (duration_ms or 0) / 2000
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1", "-i", str(source), "-vn",
+               "-c:a", "pcm_s16le", "-y", str(decoded)]
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError as exc:
+        raise RenderInputError("音频解码失败，未生成导出版本") from exc
+    timed_out = threading.Event()
+
+    def kill():
+        timed_out.set()
+        process.kill()
+
+    timer = threading.Timer(timeout, kill)
+    timer.start()
+    try:
+        for line in process.stdout:
+            if duration_ms and line.startswith("out_time_us="):
+                value = line.split("=", 1)[1].strip()
+                if value.isdigit():
+                    progress(stage, min(1.0, int(value) / 1000 / duration_ms))
+        returncode = process.wait()
+    finally:
+        timer.cancel()
+        process.stdout.close()
+    if timed_out.is_set():
+        raise RenderInputError("音频解码超时，未生成导出版本")
+    if returncode:
+        raise RenderInputError("音频无法解码，未生成导出版本")
+    progress(stage, 1.0)
 
 
 class RenderConflict(Exception):
@@ -110,19 +158,12 @@ class RenderedAudio:
     removed_duration_ms: int
 
 
-def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], smooth_cuts: bool = False) -> RenderedAudio:
+def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], smooth_cuts: bool = False,
+                 progress: Progress = _noop, duration_ms: int | None = None) -> RenderedAudio:
     # Decode to temporary PCM on disk, avoiding a full recording held in memory.
     with tempfile.TemporaryDirectory(prefix=".render-", dir=destination.parent) as temp:
         decoded = Path(temp) / "decoded.wav"
-        try:
-            result = subprocess.run(
-                ["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-vn",
-                 "-c:a", "pcm_s16le", str(decoded)], capture_output=True, timeout=120,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RenderInputError("音频解码失败或超时，未生成导出版本") from exc
-        if result.returncode:
-            raise RenderInputError("音频无法解码，未生成导出版本")
+        decode_to_wav(source, decoded, duration_ms, progress)
         try:
             with wave.open(str(decoded), "rb") as audio:
                 rate, frames = audio.getframerate(), audio.getnframes()
@@ -140,6 +181,7 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                 count = sum(end - start for start, end in retained)
                 if count == 0:
                     raise RenderInputError("不能删除全部音频，请至少保留一个片段")
+                written = 0
                 with wave.open(str(destination), "wb") as output:
                     output.setnchannels(audio.getnchannels())
                     output.setsampwidth(audio.getsampwidth())
@@ -167,13 +209,15 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                                     data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             remaining -= block
+                            written += block
+                            progress("cut", written / count)
                 return RenderedAudio(rate, count, round((frames - count) * 1000 / rate))
         except (wave.Error, EOFError) as exc:
             raise RenderInputError("源音频格式不可用") from exc
 
 
 def render_session(db: Session, session_id: str, smooth_cuts: bool = False,
-                   loudness_target: str | None = None) -> RenderOutput:
+                   loudness_target: str | None = None, progress: Progress = _noop) -> RenderOutput:
     session = validate_session(db, session_id)
     source = render_source(db, session_id)
     decisions = decision_snapshot(db, session_id)
@@ -190,21 +234,26 @@ def render_session(db: Session, session_id: str, smooth_cuts: bool = False,
     output_path = Path(storage.session_dir(session_id)) / f"master_{version_id}.wav"
     published = False
     try:
+        duration_ms = session.total_duration_ms
         if replacements:
-            rendered = write_replacement_render(source_path, output_path, cuts, replacements, smooth_cuts)
+            rendered = write_replacement_render(source_path, output_path, cuts, replacements, smooth_cuts,
+                                                progress=progress, duration_ms=duration_ms)
         else:
-            rendered = write_render(source_path, output_path, cuts, smooth_cuts=True) if smooth_cuts else write_render(source_path, output_path, cuts)
+            rendered = write_render(source_path, output_path, cuts, smooth_cuts=smooth_cuts, progress=progress, duration_ms=duration_ms)
         loudness_info = None
         if loudness_target:
             # 线性增益不改变样本数，rendered 的时长统计依然有效。
             normalized = output_path.with_name(output_path.stem + ".loudnorm.wav")
+            progress("loudness", 0.0)
             try:
-                loudness_info = dataclasses.asdict(loudness.normalize(output_path, normalized, loudness_target))
+                loudness_info = dataclasses.asdict(loudness.normalize(output_path, normalized, loudness_target,
+                                                                      lambda f: progress("loudness", f)))
                 os.replace(normalized, output_path)
             except loudness.LoudnessError as exc:
                 raise RenderInputError(f"响度标准化失败：{exc}") from exc
             finally:
                 normalized.unlink(missing_ok=True)
+        progress("publish", 0.0)
         db.execute(text("BEGIN IMMEDIATE"))
         validate_session(db, session_id)
         current_source = render_source(db, session_id)
@@ -270,11 +319,12 @@ def accepted_replacements(db, session_id, decisions, cuts, duration_ms):
     return replacements
 
 
-def write_replacement_render(source, destination, cuts, replacements, smooth_cuts=False):
+def write_replacement_render(source, destination, cuts, replacements, smooth_cuts=False,
+                             progress: Progress = _noop, duration_ms: int | None = None):
     """Splice immutable takes into the original timeline without changing speaking speed."""
     with tempfile.TemporaryDirectory(prefix='.retake-render-', dir=destination.parent) as temp:
         decoded = Path(temp) / 'source.wav'
-        write_render(source, decoded, [])
+        decode_to_wav(source, decoded, duration_ms, progress)
         with wave.open(str(decoded), 'rb') as original:
             rate, channels, frames = original.getframerate(), original.getnchannels(), original.getnframes()
             edits = sorted([(a, b, None) for a, b in cuts] + replacements, key=lambda item: item[0])
@@ -310,6 +360,7 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                 output.setnchannels(channels)
                 output.setsampwidth(2)
                 output.setframerate(rate)
+                written = 0
                 for index, (path, start, end) in enumerate(pieces):
                     with wave.open(str(path), 'rb') as audio:
                         audio.setpos(start)
@@ -331,4 +382,6 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                                 data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             offset += block
+                            written += block
+                            progress('cut', written / count)
             return RenderedAudio(rate, count, round((frames - count) * 1000 / rate))

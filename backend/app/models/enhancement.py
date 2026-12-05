@@ -37,6 +37,8 @@ class EnhancementJob(Base):
 
     result_version_id: Mapped[str | None] = mapped_column(String, nullable=True)
     error_message: Mapped[str | None] = mapped_column(String, nullable=True)
+    # 服务重启时被中断、自动重新排队的次数；超过上限就不再自动重试，避免反复崩溃
+    resume_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class VoiceProtectionMetric(Base):

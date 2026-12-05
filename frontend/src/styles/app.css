@@ -1855,3 +1855,7 @@ select:disabled { opacity: .55; cursor: not-allowed; }
 .speaker-list__row input { font: inherit; font-size: var(--step--1); color: var(--text); background: var(--ink); border: 1px solid var(--hairline);
   border-radius: var(--radius); padding: 7px 10px; min-width: 0; width: 100%; color-scheme: dark; }
 .speaker-list__row input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.render-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin-top: 10px; }
+.render-progress progress { width: 100%; height: 8px; accent-color: var(--primary); }
+.render-progress .card__hint { grid-column: 1 / -1; margin: 0; }

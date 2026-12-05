@@ -11,9 +11,9 @@ import { needsManagedDownload, saveFile } from '../lib/saveFile'
 import { WarningList } from '../components/WarningList'
 import { WaveformRibbon } from '../components/WaveformRibbon'
 import { envelope as mockEnvelope } from '../mock/data'
-import { ACTION_LABEL, dur, isCutAction, LOUDNESS_TARGET_LABEL, loudnessSummary, speakerName, tc } from '../lib/format'
+import { ACTION_LABEL, dur, isCutAction, LOUDNESS_TARGET_LABEL, loudnessSummary, RENDER_STAGE_LABEL, speakerName, tc } from '../lib/format'
 import { api, ApiError, DecisionConflictError, EXPORT_BITRATES, type ExportFormat, type SessionDetail } from '../lib/api'
-import type { AudioQualityReport, AudioVersion, Chapter, EditDecision, MappedChapter, LoudnessTarget, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
+import type { AudioQualityReport, RenderJob, AudioVersion, Chapter, EditDecision, MappedChapter, LoudnessTarget, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
 
 const FALLBACK_WAVE = mockEnvelope(190, 19)
 const PAUSE_THRESHOLD_MS = 400
@@ -96,6 +96,10 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
   const [renderChapters, setRenderChapters] = useState<MappedChapter[] | null>(null)
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const [rendering, setRendering] = useState(false)
+  const [renderJob, setRenderJob] = useState<RenderJob | null>(null)
+  const unmountedRef = useRef(false)
+  // 开发模式下 StrictMode 会先卸载再挂载一次，所以挂载时要复位
+  useEffect(() => { unmountedRef.current = false; return () => { unmountedRef.current = true } }, [])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [startSeconds, setStartSeconds] = useState('')
@@ -333,13 +337,47 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
     setRetake({ startMs, endMs, text, sourceId: source.id, decisions })
   }
 
+  /** 等后台成片任务结束；离开页面后停止轮询（任务本身在服务端继续）。 */
+  const followRenderJob = async (started: RenderJob) => {
+    let job = started
+    setRenderJob(job)
+    while (job.status === 'QUEUED' || job.status === 'RUNNING') {
+      await new Promise((resolve) => window.setTimeout(resolve, 500))
+      if (unmountedRef.current) return
+      try {
+        job = await api.getRenderJob(sessionId, job.id)
+      } catch {
+        continue    // 网络抖动：继续轮询
+      }
+      setRenderJob(job)
+    }
+    if (job.status === 'FAILED') throw new Error(job.errorMessage || '生成成片失败，原有成片已保留')
+    setRendered(await api.getRender(sessionId))
+    onDataChange()
+  }
+
   const handleRender = () => perform(async () => {
     setRendering(true)
     try {
-      setRendered(await api.render(sessionId, smoothCuts, loudnessTarget || null))
-      onDataChange()
+      await followRenderJob(await api.startRender(sessionId, smoothCuts, loudnessTarget || null))
     } finally { setRendering(false) }
   })
+
+  // 页面打开时如果有正在进行的成片任务（刷新或离开后回来），接着显示进度
+  const resumeCheckedRef = useRef(false)
+  useEffect(() => {
+    if (!loaded || resumeCheckedRef.current) return
+    resumeCheckedRef.current = true
+    void api.getLatestRenderJob(sessionId).then((job) => {
+      if (job && (job.status === 'QUEUED' || job.status === 'RUNNING')) {
+        void perform(async () => {
+          setRendering(true)
+          try { await followRenderJob(job) } finally { setRendering(false) }
+        })
+      }
+    }).catch(() => undefined)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, sessionId])
 
   const handleTranscribe = () => perform(async () => {
     setAsrJob(await api.startTranscription(sessionId, language))
@@ -1196,14 +1234,21 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
             </select>
           </label>
           <button className="btn btn--primary" disabled={busy || !ready || pending.length > 0 || !!conflict} onClick={handleRender}>
-            {rendering ? '渲染中…' : '生成剪辑音频'}
+            {rendering ? `生成中 ${Math.round((renderJob?.progress ?? 0) * 100)}%` : '生成剪辑音频'}
           </button>
         </div>
+        {rendering && renderJob && (
+          <div className="render-progress" role="status">
+            <progress aria-label="成片生成进度" max={1} value={renderJob.progress} />
+            <span>{RENDER_STAGE_LABEL[renderJob.stage] ?? renderJob.stage} · {Math.round(renderJob.progress * 100)}%</span>
+            <span className="card__hint">在服务端后台进行，离开页面也会继续。</span>
+          </div>
+        )}
         {pending.length > 0 && <button className="review-pending-pill" onClick={() => goToSection('review-decisions')}>⚠ 还有 {pending.length} 条待确认，处理后才能生成 →</button>}
 
         {rendered && (
           <div style={{ marginTop: 12 }}>
-            <p role="status">{rendered.stale ? '选择或音频源已变化，下方是上一次成片，请重新生成。' : '成片已就绪。'} 时长 {(rendered.version.durationMs / 1000).toFixed(3)} 秒，{rendered.removedDurationMs >= 0 ? '缩短' : '增加'} {Math.abs(rendered.removedDurationMs / 1000).toFixed(3)} 秒，{rendered.version.engine.endsWith('_fade') ? '已启用平滑剪辑' : '直接拼接'}。</p>
+            <p role="status">{rendering ? '正在生成新成片，下方仍是上一次的成片。' : rendered.stale ? '选择或音频源已变化，下方是上一次成片，请重新生成。' : '成片已就绪。'} 时长 {(rendered.version.durationMs / 1000).toFixed(3)} 秒，{rendered.removedDurationMs >= 0 ? '缩短' : '增加'} {Math.abs(rendered.removedDurationMs / 1000).toFixed(3)} 秒，{rendered.version.engine.endsWith('_fade') ? '已启用平滑剪辑' : '直接拼接'}。</p>
             {rendered.loudness && <p className="card__hint">{LOUDNESS_TARGET_LABEL[rendered.loudness.target] ?? rendered.loudness.target}：{loudnessSummary(rendered.loudness)}</p>}
             {rendered.hasReplacements && <p className="card__hint">此成片包含重录，生成后会自动转写成片，完成后可直接下载匹配的字幕。</p>}
             <audio ref={masterAudioRef} aria-label="成片试听" key={rendered.version.id} controls preload="metadata" onPlay={pauseOtherReviewAudio} src={api.audioUrl(sessionId, rendered.version.id)} style={{ width: '100%' }} />

@@ -38,13 +38,23 @@ def enqueue(db, session_id, version_id, language='auto'):
     return job, job.status == 'QUEUED'
 
 
-def recover_interrupted_jobs():
+def recover_interrupted_jobs() -> list[str]:
+    """同 transcription.recover_interrupted_jobs：旧任务标记失败，未超上限的另建新任务，返回新任务 id。"""
+    resumed = []
     with db_module.SessionLocal() as db:
-        db.query(RenderTranscriptionJob).filter(RenderTranscriptionJob.status.in_(transcription.ACTIVE_STATUSES)).update({
-            RenderTranscriptionJob.status: 'FAILED',
-            RenderTranscriptionJob.error_message: '服务重启中断了成片转写，请重试。此前成功的成片文字已保留。',
-        }, synchronize_session=False)
+        for job in db.query(RenderTranscriptionJob).filter(RenderTranscriptionJob.status.in_(transcription.ACTIVE_STATUSES)).all():
+            job.status = 'FAILED'
+            if job.resume_count < transcription.MAX_RESUMES:
+                job.error_message = '服务重启中断了成片转写，已自动重新开始。'
+                clone = RenderTranscriptionJob(session_id=job.session_id, source_version_id=job.source_version_id, model=job.model,
+                                               requested_language=job.requested_language, resume_count=job.resume_count + 1)
+                db.add(clone)
+                db.flush()
+                resumed.append(clone.id)
+            else:
+                job.error_message = '服务重启中断了成片转写，请重试。此前成功的成片文字已保留。'
         db.commit()
+    return resumed
 
 
 def run(job_id):

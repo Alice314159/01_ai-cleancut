@@ -2,6 +2,7 @@ from app.models.render_transcription import RenderTranscriptionJob
 from app.models.chapter import Chapter
 from app.models.transcription import TranscriptionJob
 from app.models.render import RenderOutput
+from app.models.render_job import RenderJob
 from app.models.audio import AudioVersion, RoleAssignment
 from app.models.decision import EditDecision
 from app.models.enhancement import EnhancementJob, VoiceProtectionMetric
@@ -15,6 +16,7 @@ __all__ = [
     "RenderTranscriptionJob",
     "TranscriptionJob",
     "RenderOutput",
+    "RenderJob",
     "RecordingSession",
     "AudioVersion",
     "RoleAssignment",

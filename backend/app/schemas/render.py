@@ -45,6 +45,18 @@ class RenderOutputOut(CamelModel):
     loudness: LoudnessOut | None = None
 
 
+class RenderJobOut(CamelModel):
+    id: str
+    status: str            # QUEUED | RUNNING | COMPLETED | FAILED
+    stage: str             # queued | decode | cut | loudness | publish | done
+    progress: float
+    smooth_cuts: bool
+    loudness_target: str | None = None
+    error_code: int | None = None
+    error_message: str | None = None
+    output_version_id: str | None = None
+
+
 class RenderOptionsIn(CamelModel):
     smooth_cuts: bool = Field(default=False, strict=True)
     # None 表示不做响度标准化；podcast=-16 LUFS，broadcast=-23 LUFS。

@@ -35,6 +35,7 @@ class AudioQualityReport(Base):
     speaker_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # 用户给说话人起的名字 {"0": "主持人"}，按编号保存；重新分析后编号可能对应不同的人
     speaker_names: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    speaker_analysis_resumes: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class QualityEvent(Base):

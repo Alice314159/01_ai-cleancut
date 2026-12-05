@@ -93,13 +93,31 @@ def source_for_session(db, session_id: str):
     return source
 
 
-def recover_interrupted_jobs() -> None:
+# 服务重启中断的任务自动重新排队的次数上限：一次足以应对正常重启，又不会让一个
+# 每次都把进程拖垮的任务（比如内存不够）无限循环。
+MAX_RESUMES = 1
+
+
+def recover_interrupted_jobs() -> list[str]:
+    """
+    启动时调用：中断的任务一律标记失败（仍在跑的旧线程因此不能再发布结果），未超过续跑
+    上限的另建一个相同参数的新任务排队，返回新任务 id，由调用方安排执行。
+    """
+    resumed = []
     with db_module.SessionLocal() as db:
-        db.query(TranscriptionJob).filter(TranscriptionJob.status.in_(ACTIVE_STATUSES)).update({
-            TranscriptionJob.status: "FAILED",
-            TranscriptionJob.error_message: "服务重启中断了转写，请重试。此前成功的文字已保留。",
-        }, synchronize_session=False)
+        for job in db.query(TranscriptionJob).filter(TranscriptionJob.status.in_(ACTIVE_STATUSES)).all():
+            job.status = "FAILED"
+            if job.resume_count < MAX_RESUMES:
+                job.error_message = "服务重启中断了转写，已自动重新开始。"
+                clone = TranscriptionJob(session_id=job.session_id, source_version_id=job.source_version_id, model=job.model,
+                                         requested_language=job.requested_language, resume_count=job.resume_count + 1)
+                db.add(clone)
+                db.flush()
+                resumed.append(clone.id)
+            else:
+                job.error_message = "服务重启中断了转写，请重试。此前成功的文字已保留。"
         db.commit()
+    return resumed
 
 
 def timed_words(segment, duration_ms: int):

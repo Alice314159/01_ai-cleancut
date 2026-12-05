@@ -173,7 +173,8 @@ def test_latest_job_uses_creation_order_not_random_id(isolated_backend):
     session_id = _create_session(isolated_backend)
     with isolated_backend() as db:
         db.add(EnhancementJob(id="job_zzzzzz", session_id=session_id, mode="light", status="COMPLETED", created_at_ns=1))
-        db.add(EnhancementJob(id="job_aaaaaa", session_id=session_id, mode="strong", status="PROCESSING", created_at_ns=2))
+        # 终态任务：活动中的任务会在应用启动时被自动续跑（另建新任务），干扰这里对排序的检查
+        db.add(EnhancementJob(id="job_aaaaaa", session_id=session_id, mode="strong", status="FAILED", created_at_ns=2))
         db.commit()
     from app.main import app
     with TestClient(app) as client:
@@ -241,9 +242,12 @@ async def test_concurrent_capture_stop_does_not_duplicate_publish(isolated_backe
 
 
 def test_recover_interrupted_finalizations_marks_stuck_finalizing_as_failed(isolated_backend):
-    """服务重启时，上次卡在 FINALIZING 的会话不该永远卡住等一个不会再来的完成。"""
+    """服务重启时，上次卡在 FINALIZING 且已经续跑过一次的会话标记失败，不再无限重试。"""
     session_id = _create_session(isolated_backend, capture_status="STOPPED", live_analysis_status="FINALIZING")
-    stub_pipeline.recover_interrupted_finalizations()
+    with isolated_backend() as db:
+        db.get(RecordingSession, session_id).finalize_resumes = 1
+        db.commit()
+    assert stub_pipeline.recover_interrupted_finalizations() == []
     with isolated_backend() as db:
         session = db.get(RecordingSession, session_id)
         assert session.live_analysis_status == "FAILED"

@@ -76,3 +76,5 @@ class RecordingSession(Base):
 
     # 浏览器报告的实际录音时长（毫秒，扣除暂停），用于估计时钟漂移 / 采样率异常
     client_recorded_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 录后分析（解码 + 质量分析）被服务重启中断后自动重跑的次数
+    finalize_resumes: Mapped[int] = mapped_column(Integer, default=0)

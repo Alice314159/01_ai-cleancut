@@ -50,6 +50,7 @@ type DemoSession = {
   job: Json | null
   decisions: EditDecision[]
   render: Json | null
+  renderJob?: Json | null
   enhancement: Json | null
   chapters: Chapter[]
 }
@@ -334,6 +335,17 @@ async function handle(method: string, path: string, query: URLSearchParams, body
   }
 
   if (rest === 'render' && method === 'GET') return session.render ? json(200, renderOut(session)) : notFound('no rendered audio yet')
+  // 演示版在浏览器里瞬间完成剪接，后台任务直接以“已完成”返回
+  if (rest === 'render/jobs' && method === 'POST') {
+    const done = await handle('POST', `/api/sessions/${match[1]}/render`, query, body)
+    if (done.status !== 201) return done
+    const output = await done.json() as { version: { id: string } }
+    session.renderJob = { id: uid('rj'), status: 'COMPLETED', stage: 'done', progress: 1, smoothCuts: !!body.smoothCuts,
+      loudnessTarget: body.loudnessTarget ?? null, errorCode: null, errorMessage: null, outputVersionId: output.version.id }
+    return json(202, session.renderJob)
+  }
+  if (rest === 'render/jobs/latest') return session.renderJob ? json(200, session.renderJob) : notFound('no render job yet')
+  if (rest.startsWith('render/jobs/')) return session.renderJob && rest.endsWith(String(session.renderJob.id)) ? json(200, session.renderJob) : notFound('render job not found')
   if (rest === 'render' && method === 'POST') {
     if (session.decisions.some((d) => d.accepted === null)) return json(409, { detail: '还有待定决策，请先接受或拒绝后再渲染' })
     const cuts = mergedCuts(session)

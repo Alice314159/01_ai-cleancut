@@ -1,7 +1,7 @@
 import time
 import uuid
 
-from sqlalchemy import BigInteger, Float, ForeignKey, String
+from sqlalchemy import BigInteger, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -20,3 +20,5 @@ class TranscriptionJob(Base):
     status: Mapped[str] = mapped_column(String, default="QUEUED")
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     error_message: Mapped[str | None] = mapped_column(String, nullable=True)
+    # 服务重启时被中断、自动重新排队的次数；超过上限就不再自动重试，避免反复崩溃
+    resume_count: Mapped[int] = mapped_column(Integer, default=0)

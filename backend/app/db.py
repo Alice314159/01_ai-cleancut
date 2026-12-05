@@ -103,6 +103,14 @@ def init_db() -> None:
         if "speaker_names" not in columns:
             connection.execute(text("ALTER TABLE audio_quality_reports ADD COLUMN speaker_names JSON"))
 
+    # 服务重启后自动续跑的计数
+    for table, column in (("transcription_jobs", "resume_count"), ("enhancement_jobs", "resume_count"),
+                          ("render_transcription_jobs", "resume_count"), ("recording_sessions", "finalize_resumes"),
+                          ("audio_quality_reports", "speaker_analysis_resumes")):
+        if column not in {c["name"] for c in inspect(engine).get_columns(table)}:
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"))
+
     columns = {column["name"] for column in inspect(engine).get_columns("render_outputs")}
     with engine.begin() as connection:
         if "transcript_snapshot" not in columns:

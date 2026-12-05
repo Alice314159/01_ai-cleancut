@@ -112,9 +112,16 @@ def test_duplicate_jobs_restart_recovery_and_session_deletion(client, recording,
     second = client.post(url, json={}).json()
     assert first['id'] == second['id'] and first['status'] == 'QUEUED'
     assert client.delete(f'/api/sessions/{recording[0]}').status_code == 409
-    render_transcription.recover_interrupted_jobs()
+    resumed = render_transcription.recover_interrupted_jobs()
     with isolated_backend() as db:
         assert db.get(RenderTranscriptionJob, first['id']).status == 'FAILED'
+        # 自动重新排队了一个新任务；它还在排队，会话仍不能删除
+        assert db.get(RenderTranscriptionJob, resumed[0]).status == 'QUEUED'
+    assert client.delete(f'/api/sessions/{recording[0]}').status_code == 409
+    # 再次被重启打断：已续跑过一次，不再自动重试
+    assert render_transcription.recover_interrupted_jobs() == []
+    with isolated_backend() as db:
+        assert '请重试' in db.get(RenderTranscriptionJob, resumed[0]).error_message
     assert client.delete(f'/api/sessions/{recording[0]}').status_code == 204
     with isolated_backend() as db:
         assert db.query(RenderTranscriptionJob).count() == 0

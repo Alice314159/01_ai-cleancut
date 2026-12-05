@@ -11,9 +11,12 @@ from app.schemas import EditDecisionOut, TranscriptTokenOut, UpdateDecisionIn
 
 from app.schemas.audio import AudioVersionOut
 from app.schemas.decision import BatchDecisionsIn, RestoreDecisionsIn
-from app.schemas.render import CreateManualDecisionIn, RenderOutputOut, RenderOptionsIn, SuggestPausesIn
+from app.schemas.render import CreateManualDecisionIn, RenderJobOut, RenderOutputOut, RenderOptionsIn, SuggestPausesIn
 from app.schemas.common import CamelModel
-from app.services import diarization, pause_suggestions, rendering, suggestions, transcript_export, retakes, render_transcription
+import asyncio
+
+from app.models import RenderJob
+from app.services import diarization, pause_suggestions, render_jobs, rendering, suggestions, transcript_export, retakes, render_transcription
 from app.schemas.transcription import CreateTranscriptionIn, TranscriptionJobOut
 
 router = APIRouter(prefix="/api/sessions/{session_id}", tags=["review"])
@@ -123,6 +126,42 @@ def render_audio(session_id: str, background_tasks: BackgroundTasks, body: Rende
         if started:
             background_tasks.add_task(render_transcription.run, job.id)
     return _render_out(db, output)
+
+
+_render_tasks: set[asyncio.Task] = set()
+
+
+@router.post("/render/jobs", response_model=RenderJobOut, status_code=202)
+async def start_render_job(session_id: str, body: RenderOptionsIn | None = None, db: Session = Depends(get_db)):
+    """后台生成成片，立即返回任务；同一会话已有进行中的任务时返回那个任务。"""
+    if db.get(RecordingSession, session_id) is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    try:
+        job, created = render_jobs.enqueue(db, session_id, body.smooth_cuts if body else False,
+                                           body.loudness_target if body else None)
+    except render_jobs.RenderJobError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if created:
+        task = asyncio.create_task(asyncio.to_thread(render_jobs.run, job.id))
+        _render_tasks.add(task)
+        task.add_done_callback(_render_tasks.discard)
+    return job
+
+
+@router.get("/render/jobs/latest", response_model=RenderJobOut)
+def latest_render_job(session_id: str, db: Session = Depends(get_db)):
+    job = render_jobs.latest(db, session_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no render job yet")
+    return job
+
+
+@router.get("/render/jobs/{job_id}", response_model=RenderJobOut)
+def get_render_job(session_id: str, job_id: str, db: Session = Depends(get_db)):
+    job = db.get(RenderJob, job_id)
+    if job is None or job.session_id != session_id:
+        raise HTTPException(status_code=404, detail="render job not found")
+    return job
 
 
 @router.get("/render", response_model=RenderOutputOut)

@@ -280,6 +280,8 @@ def speaker_name(speaker: int, names: dict | None = None) -> str:
 
 # 超过这个时长只抽样估计人数，不做全程分段（约 0.13× 实时，3 小时要二十多分钟）
 MAX_FULL_SECONDS = 3 * 3600
+# 服务重启打断正在运行的分析后，自动重跑的次数上限（排队中尚未开始的不计）
+MAX_RESUMES = 1
 SPEECH_TYPES = ("speech", "multi_speaker_speech", "single_speaker_speech")
 
 
@@ -339,10 +341,15 @@ def recover_interrupted() -> list[str]:
         rows = db.query(AudioQualityReport).filter(AudioQualityReport.speaker_analysis_status.in_(("pending", "running"))).all()
         ids = []
         for row in rows:
-            if available():
+            if not available():
+                row.speaker_analysis_status = "unavailable"
+            elif row.speaker_analysis_status == "running" and row.speaker_analysis_resumes >= MAX_RESUMES:
+                # 已经因重启续跑过一次仍被打断：多半是录音太长、内存不够，不再自动重试
+                row.speaker_analysis_status = "failed"
+            else:
+                if row.speaker_analysis_status == "running":
+                    row.speaker_analysis_resumes += 1
                 row.speaker_analysis_status = "pending"
                 ids.append(row.session_id)
-            else:
-                row.speaker_analysis_status = "unavailable"
         db.commit()
     return ids

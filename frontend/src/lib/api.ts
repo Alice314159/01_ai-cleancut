@@ -11,6 +11,7 @@ import type {
   LoudnessTarget,
   MappedChapter,
   RoleAssignment,
+  RenderJob,
   RenderOutput,
   TranscriptToken,
   TranscriptionJob,
@@ -238,6 +239,16 @@ export const api = {
   },
   render(id: string, smoothCuts = false, loudnessTarget: LoudnessTarget | null = null) {
     return request<RenderOutput>(`/api/sessions/${id}/render`, { method: 'POST', body: JSON.stringify({ smoothCuts, loudnessTarget }) })
+  },
+  /** 后台生成成片：立即返回任务，用 getRenderJob 轮询进度 */
+  startRender(id: string, smoothCuts = false, loudnessTarget: LoudnessTarget | null = null) {
+    return request<RenderJob>(`/api/sessions/${id}/render/jobs`, { method: 'POST', body: JSON.stringify({ smoothCuts, loudnessTarget }) })
+  },
+  getRenderJob(id: string, jobId: string) {
+    return request<RenderJob>(`/api/sessions/${id}/render/jobs/${jobId}`)
+  },
+  getLatestRenderJob(id: string) {
+    return requestOrNull<RenderJob>(`/api/sessions/${id}/render/jobs/latest`)
   },
   suggestPauses(id: string, minPauseMs: number, keepMs: number) {
     return request<{ addedCount: number; decisions: EditDecision[] }>(`/api/sessions/${id}/decisions/suggest-pauses`, {
