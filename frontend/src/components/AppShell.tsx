@@ -73,12 +73,14 @@ export function AppShell({
         <main className="main" id="main-content" tabIndex={-1}>
           {strip}
           <div className="main__scroll">
-            <div className="mobile-brand">
-              <div className="rail__mark">
-                CleanCut<span>.</span>
+            {/* 手机端只在会话列表显示品牌；进入会话后首屏留给内容（会话 ID 对用户没有意义）。 */}
+            {route === 'sessions' && (
+              <div className="mobile-brand">
+                <div className="rail__mark">
+                  CleanCut<span>.</span>
+                </div>
               </div>
-              <span className="chip mono">{sessionId ?? '未选择会话'}</span>
-            </div>
+            )}
             {children}
           </div>
         </main>

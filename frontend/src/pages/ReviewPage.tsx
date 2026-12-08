@@ -834,7 +834,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
               <button className="btn" type="button" disabled={busy} onClick={() => setTitleDraft(null)}>取消</button>
             </form>
           )}
-          <p>在转写里选中要删的内容或重录，确认建议后生成成片并导出。时间均以剪辑前的录音为准。</p>
+          <p className="review-head__desc">在转写里选中要删的内容或重录，确认建议后生成成片并导出。时间均以剪辑前的录音为准。</p>
         </div>
         <div className="review-head__side">
         <div className="history-bar" role="group" aria-label="撤销与重做">

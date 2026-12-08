@@ -1349,7 +1349,8 @@ button {
 /* Review workbench: reading and editing remain side by side on wide screens. */
 .review-workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(370px, 1fr); gap: 24px; align-items: start; }
 .review-transcript-column { min-width: 0; order: initial; }
-.review-tools-column { display: grid; gap: 16px; min-width: 0; position: sticky; top: 0; max-height: calc(100dvh - 100px); overflow-y: auto; scrollbar-gutter: stable; padding: 0 4px 4px 0; }
+/* 右栏随页面一起滚动：之前 sticky + 自身滚动条，转写较短时下半部分被截断且看不出能滚。 */
+.review-tools-column { display: grid; gap: 16px; min-width: 0; align-content: start; }
 .review-workspace .card__title { flex-wrap: wrap; }
 .review-workspace .card__title > div { flex-wrap: wrap; }
 .review-workspace .decision__acts { justify-content: flex-end; flex-wrap: wrap; }
@@ -1598,7 +1599,8 @@ input, select { accent-color: var(--primary); }
   .review-tools-fab { display: flex; position: fixed; right: 16px; bottom: calc(var(--previewbar-h) + 24px); z-index: 45; padding: 10px 18px; gap: 10px; border-radius: 999px; background: var(--primary); color: var(--primary-ink); box-shadow: 0 4px 20px rgb(0 0 0 / 30%); }
   .review-tools-fab--warn { background: var(--sig-provisional); }
   .review-workflow .workflow-steps { display: none; }
-  .review-workflow .workflow-actions > .btn--primary { display: none; }
+  /* 待确认由右下角按钮负责；其余下一步（如“从转写开始”）在窄屏同样要显示。 */
+  .review-workflow .workflow-actions > .btn--primary[data-target='review-decisions'] { display: none; }
   .review-workflow { padding: 10px 14px; gap: 8px; }
   .review-workflow > p { font-size: var(--step--1); }
 }
@@ -1765,10 +1767,14 @@ select:disabled { opacity: .55; cursor: not-allowed; }
 
 @container app (max-width: 860px) {
   /* 更大的点击区域：加大行高，词的内边距撑满整行高度，相邻行之间不留空隙 */
-  .transcript { font-size: 17px; line-height: 2.15; padding: 12px 10px; max-height: none; }
-  .transcript-paragraph .transcript-word { padding-block: 8px; }
-  .transcript-paragraph .transcript-pause { padding: 8px 4px; font-size: 12px; }
-  .chapter-marker { padding: 4px 10px; }
+  /* 行距适中，一屏能读到更多文字；词的上下内边距只扩大点击区，不撑高行盒。
+     停顿和章节标签保持行内小尺寸，避免带标签的行比普通行高出一截。 */
+  .transcript { font-size: 17px; line-height: 1.8; padding: 12px 10px; max-height: none; }
+  .transcript-paragraph { margin-bottom: .8em; }
+  /* 词是 <button>，浏览器按 inline-block 排版：上下内边距会撑高整行，用等量负外边距抵消 */
+  .transcript-paragraph .transcript-word { padding-block: 5px; margin-block: -5px; }
+  .transcript-paragraph .transcript-pause { padding: 5px 3px; margin-block: -5px; font-size: 12px; }
+  .transcript-paragraph .chapter-marker, .transcript-paragraph .speaker-tag { line-height: 1.4; padding-block: 0; vertical-align: 1px; }
 
   .word-selection-bar {
     position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); z-index: 50; margin: 0;
@@ -1859,3 +1865,24 @@ select:disabled { opacity: .55; cursor: not-allowed; }
 .render-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin-top: 10px; }
 .render-progress progress { width: 100%; height: 8px; accent-color: var(--primary); }
 .render-progress .card__hint { grid-column: 1 / -1; margin: 0; }
+
+/* ─────────────── 布局修正：手机首屏、浮动按钮留白 ─────────────── */
+@container app (max-width: 1180px) {
+  /* 右下角“剪辑决策 / 待确认”按钮是 fixed 的，滚到底时给它留出位置，不盖住最后的导出按钮 */
+  .main__scroll:has(.review-tools-fab) { padding-bottom: calc(var(--tabbar-h, 0px) + 88px); }
+}
+@container app (min-width: 1181px) {
+  .main__scroll:has(.review-tools-fab) { padding-bottom: 88px; }
+}
+@container app (max-width: 860px) {
+  .demo-badge { margin-right: 12px; }
+  /* 剪辑页首屏：去掉说明段落，概况压成一行，标题后直接是流程提示和波形 */
+  .review-head { margin-bottom: var(--sp-3); gap: 8px; }
+  .review-head__desc { display: none; }
+  .page-head .review-title { font-size: 1.35rem; }
+  .review-head__side { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .review-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .review-metrics > div { display: flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: none; min-width: 0; }
+  .review-metrics dd { margin: 0; font-size: var(--step--1); }
+  .review-metrics .is-warn { border: 0; }
+}
