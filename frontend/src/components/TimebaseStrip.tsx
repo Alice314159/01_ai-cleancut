@@ -37,6 +37,19 @@ export function TimebaseStrip({
   const tbVersion = timebase && byId.get(timebase.audioVersionId)
   const rdVersion = render && byId.get(render.audioVersionId)
 
+  // 时间轴和剪辑音源是同一个版本（大多数情况）时合并成一格，只在两者不同时分开显示并附说明。
+  if (tbVersion && rdVersion && tbVersion.id === rdVersion.id && !render?.upgradedFrom) {
+    return (
+      <div className="timebase" role="status" aria-label="音频版本角色">
+        <div className="timebase__slot" title="剪辑、转写和字幕都以这条音频计时，录制完成后固定不变">
+          <span className="timebase__key">音频</span>
+          <span className="timebase__val">{VERSION_LABEL[tbVersion.versionType] ?? tbVersion.versionType}</span>
+          <span className="timebase__lock" aria-hidden="true">▮</span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="timebase" role="status" aria-label="音频版本角色">
       <div className="timebase__slot">

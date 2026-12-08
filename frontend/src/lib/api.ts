@@ -45,6 +45,11 @@ export type SessionListItem = {
   createdAt: string | null
   /** 有封面时为封面版本号 */
   coverVersion?: string | null
+  /** 剪辑进度（旧后端没有这些字段时按未开始处理） */
+  transcribed?: boolean
+  pendingDecisionCount?: number
+  decisionCount?: number
+  rendered?: boolean
 }
 
 /** 会话详情，对应后端 RecordingSessionOut。 */

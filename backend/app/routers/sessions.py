@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pathlib import Path
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -71,11 +71,36 @@ def create_session(body: CreateSessionIn, db: Session = Depends(get_db)):
 def list_sessions(db: Session = Depends(get_db)):
     # 新会话在前。id 是随机 hex，按它排序会让新建会话出现在列表任意位置；
     # 旧库迁移的会话 created_at_ns 都是 0，再按 rowid 倒序保持插入顺序。
-    return (
+    sessions = (
         db.query(RecordingSession)
         .order_by(RecordingSession.created_at_ns.desc(), text("recording_sessions.rowid DESC"))
         .all()
     )
+    # 列表卡片显示剪辑进度（是否已转写、待确认几条、是否有成片），每类一次分组查询，不逐个会话查。
+    transcribed = {
+        sid for (sid,) in db.query(TranscriptionJob.session_id).filter(TranscriptionJob.status == "COMPLETED").distinct()
+    }
+    pending = dict(
+        db.query(EditDecision.session_id, func.count())
+        .filter(
+            EditDecision.accepted.is_(None),
+            EditDecision.hard_protected.is_(False),
+            EditDecision.action != "KEEP_PROTECTED",
+        )
+        .group_by(EditDecision.session_id)
+        .all()
+    )
+    decided = dict(db.query(EditDecision.session_id, func.count()).group_by(EditDecision.session_id).all())
+    rendered = {sid for (sid,) in db.query(RenderOutput.session_id).distinct()}
+    return [
+        RecordingSessionListItemOut.model_validate(session).model_copy(update={
+            "transcribed": session.id in transcribed,
+            "pending_decision_count": pending.get(session.id, 0),
+            "decision_count": decided.get(session.id, 0),
+            "rendered": session.id in rendered,
+        })
+        for session in sessions
+    ]
 
 
 @router.get("/{session_id}", response_model=RecordingSessionOut)

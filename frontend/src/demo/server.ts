@@ -160,7 +160,9 @@ function listItem(s: DemoSession) {
   const d = s.detail
   return { id: d.id, title: d.title, projectId: d.projectId, captureMode: d.captureMode, captureStatus: d.captureStatus, localPersistenceStatus: 'NOT_SUPPORTED',
     uploadStatus: d.uploadStatus, serverMergeStatus: d.serverMergeStatus, liveAnalysisStatus: d.liveAnalysisStatus, processingStatus: d.processingStatus,
-    totalDurationMs: d.totalDurationMs, createdAt: d.createdAt, coverVersion: d.coverVersion ?? null }
+    totalDurationMs: d.totalDurationMs, createdAt: d.createdAt, coverVersion: d.coverVersion ?? null,
+    transcribed: s.job?.status === 'COMPLETED', decisionCount: s.decisions.length, rendered: !!s.render,
+    pendingDecisionCount: s.decisions.filter((x) => !x.hardProtected && x.action !== 'KEEP_PROTECTED' && x.accepted === null).length }
 }
 
 async function handle(method: string, path: string, query: URLSearchParams, body: Json, form?: FormData): Promise<Response> {

@@ -129,9 +129,7 @@ export function EnhancePage({
       <div>
         <div className="eyebrow">音质优化（可选）</div>
         <h1>音频增强</h1>
-        <p>
-          增强只改变成片音质，不改变识别用的时间基准。所以调整强度不会让已经做好的剪辑决策失效。
-        </p>
+        <p>降噪、修复破音。只影响成片音质，已做好的剪辑不会失效。</p>
       </div>
     </div>
   )
@@ -180,6 +178,16 @@ export function EnhancePage({
     RENDER_SOURCE: '剪辑试听／渲染', EXPORT_SOURCE: '导出', REFERENCE_SOURCE: '参考',
   }
 
+  // 先给一句结论和建议，技术指标默认收起：大多数人只需要知道“要不要增强、用哪档”。
+  const clipped = quality.clippingRatio >= 0.001
+  const verdict = quality.contentType === 'no_speech'
+    ? { tone: 'bad', text: '没有检测到人声，请先确认录音或导入的文件是否正确。', skip: false }
+    : gradeTone === 'ok'
+      ? { tone: 'ok', text: `音质${GRADE_LABEL[quality.qualityGrade]}，可以跳过增强直接剪辑${quality.noiseTypes.length ? '；介意底噪时可用“轻度”试一下' : ''}。`, skip: true }
+      : gradeTone === 'warn'
+        ? { tone: 'warn', text: `有一定噪声${clipped ? '和破音' : ''}，建议用“均衡”处理后试听对比。`, skip: false }
+        : { tone: 'bad', text: `噪声${clipped ? '或破音' : ''}明显，建议先增强再剪辑；噪声很重时可选“较强”。`, skip: false }
+
   const speakers = speakerSummary(quality.speakerAnalysisStatus, quality.speakerCount, quality.speakerModelAvailable)
   const speakerModel = !!quality.speakerAnalysisStatus && quality.speakerAnalysisStatus !== 'unavailable'
 
@@ -189,12 +197,9 @@ export function EnhancePage({
       {(error || job?.errorMessage) && <div className="status-banner status-banner--warning" role="alert">{error || job?.errorMessage}</div>}
       <div className="enhance-workspace">
         <Card title="质量报告" action={<Chip tone={gradeTone === 'ok' ? 'committed' : gradeTone === 'warn' ? 'provisional' : 'danger'}>{GRADE_LABEL[quality.qualityGrade]}</Chip>}
-          hint={quality.gradeReason}>
-          <dl className="quality-dashboard">
-            {metrics.map(([label, value, unit]) => <div className="quality-metric" key={label}>
-              <dt>{label}</dt><dd>{value}<span>{unit}</span></dd>
-            </div>)}
-          </dl>
+        >
+          <p className={`quality-verdict quality-verdict--${verdict.tone}`}>{verdict.text}</p>
+          {verdict.skip && <button className="btn btn--primary" onClick={onContinue} disabled={triggering || !!jobRunning}>跳过增强，去剪辑</button>}
           <div className="quality-context">
             <span title={`类型置信度 ${quality.contentTypeConfidence.toFixed(2)}`}>素材类型 <strong>{CONTENT_TYPE_LABEL[quality.contentType] ?? quality.contentType}</strong></span>
             {speakers && <span title="本机说话人区分模型判断">说话人 <strong>{speakers}</strong></span>}
@@ -204,9 +209,18 @@ export function EnhancePage({
             <p className="card__hint declip-hint">检测到{quality.contentType === 'music_dominant' ? '以音乐为主' : '背景音乐'}：降噪会把音乐当作噪声削弱，建议选轻度或跳过降噪。</p>
           )}
           {quality.contentType === 'no_speech' && <p className="card__hint declip-hint">没有检测到人声，请确认录音或导入的文件是否正确。</p>}
+          <details className="quality-details">
+            <summary>查看 {metrics.length} 项技术指标</summary>
+            <p className="card__hint">{quality.gradeReason}</p>
+            <dl className="quality-dashboard">
+              {metrics.map(([label, value, unit]) => <div className="quality-metric" key={label}>
+                <dt>{label}</dt><dd>{value}<span>{unit}</span></dd>
+              </div>)}
+            </dl>
           <p className="card__hint quality-footnote">{speakerModel
             ? '以上为信号分析估算值；说话人人数由本机声纹模型判断，多人对话会在转写中标出“说话人 A / B”。请结合试听判断音质。'
             : '以上为信号分析估算值（素材类型按音量节奏与频谱特征判断；音高明显不同的多人会标为多人对话，音高接近的多人分不出——安装说话人区分模型后可区分），结合试听判断音质。'}</p>
+          </details>
         </Card>
 
         <Card title="音质增强" hint="可修复破音（削波）并降噪，处理后对比原音与结果。">

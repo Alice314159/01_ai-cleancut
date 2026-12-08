@@ -1721,8 +1721,6 @@ select:disabled { opacity: .55; cursor: not-allowed; }
 .review-title-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 8px; }
 .review-title-form input { font: inherit; font-size: 1.25rem; color: var(--text); background: var(--ink); border: 1px solid var(--primary);
   border-radius: var(--radius); padding: 6px 10px; min-width: 0; flex: 1 1 260px; color-scheme: dark; }
-.episode-meta { display: grid; gap: 10px; padding: 14px 16px; margin-bottom: 16px; border-radius: 10px; background: var(--surface-2); }
-.episode-meta h3 { margin: 0; font-size: var(--step--1); font-weight: 600; color: var(--text-dim); letter-spacing: .04em; }
 .cover-picker { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .cover-picker__thumb { width: 72px; height: 72px; flex-shrink: 0; border-radius: 8px; overflow: hidden; display: grid; place-items: center;
   background: var(--ink); border: 1px dashed var(--hairline); color: var(--text-faint); font-size: var(--step--1); }
@@ -1906,3 +1904,38 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .decision__snippet-text { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 8em; color: var(--text); }
 .history-bar .btn { min-height: 30px; }
 .navitem__idx { display: inline-grid; place-items: center; width: 18px; font-family: inherit; font-size: 15px; }
+
+/* ─────────────── 会话列表：剪辑进度、主按钮、更多菜单 ─────────────── */
+.session-row__header { align-items: center; }
+.session-row__acts { display: flex; align-items: center; gap: 8px; }
+.session-row__open { min-height: 34px; padding: 6px 14px; white-space: nowrap; }
+.session-row__more > summary { cursor: pointer; display: inline-grid; place-items: center; }
+.session-row__more .export-menu__list { left: auto; right: 0; min-width: 170px; }
+.export-menu__list button.danger { color: var(--sig-danger); }
+.session-row__progress { display: flex; flex-wrap: wrap; gap: 6px; }
+.sessions-toolbar__actions { align-items: center; flex-wrap: wrap; }
+.sessions-project-setting { grid-column: auto; display: inline-block; font-size: var(--step--1); }
+.sessions-project-setting > summary { color: var(--text-dim); font-size: var(--step--1); white-space: nowrap; cursor: pointer; }
+.sessions-project-setting .export-menu__list { left: auto; right: 0; padding: 12px; min-width: 240px; }
+.sessions-project-setting label { display: grid; gap: 6px; color: var(--text-dim); }
+.sessions-project-setting input { width: 100%; padding: 7px 10px; background: var(--ink); border-color: var(--hairline); }
+@container app (max-width: 860px) {
+  .session-row__header { flex-wrap: wrap; gap: 10px; }
+  .session-row__title { flex: 1 1 60%; }
+  .sessions-project-setting .export-menu__list { left: 0; right: auto; }
+}
+
+/* 增强页：结论在前，指标收起 */
+.quality-verdict { margin: 0 0 12px; padding: 12px 14px; border-radius: var(--radius); font-size: 1rem; color: var(--text); background: var(--surface-2); border-left: 3px solid var(--text-faint); }
+.quality-verdict--ok { border-left-color: var(--sig-committed); }
+.quality-verdict--warn { border-left-color: var(--sig-provisional); }
+.quality-verdict--bad { border-left-color: var(--sig-danger); }
+.quality-details { margin-top: 14px; }
+.quality-details > summary { cursor: pointer; color: var(--text-dim); font-size: var(--step--1); }
+.quality-details[open] > summary { margin-bottom: 10px; }
+.render-actions__label { font-size: var(--step--1); color: var(--text-faint); }
+.export-cover { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline-soft); }
+.quality-verdict + .btn { margin-bottom: 12px; }
+@container app (max-width: 860px) {
+  .mobile-brand { padding: 0; margin-bottom: 12px; }
+}

@@ -903,8 +903,8 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
       {totalMs > 0 && (
         <div className="review-timeline">
           <WaveformRibbon
-            title="时间线 · 判定"
-            hint={waveform ? '波形来自真实录音振幅' : '波形为占位曲线（未取到真实录音数据）'}
+            title="时间线"
+            hint={waveform ? undefined : '波形为占位曲线（未取到真实录音数据）'}
             envelope={waveform ?? FALLBACK_WAVE}
             durationMs={totalMs}
             decisions={decisions}
@@ -914,7 +914,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
 
       <div className="review-workspace">
         <div className="review-transcript-column">
-          <Card id="review-transcript" title="转写与选词" hint="点击文字试听；点起点和终点或拖选来选中，再删除或重录。时间戳为模型估计，删除前请试听核对。"
+          <Card id="review-transcript" title="转写与选词" hint="点文字试听；拖选或点起点和终点来选中，再删除或重录。"
             action={<div className="history-bar" role="group" aria-label="撤销与重做">
               <button type="button" className="btn" disabled={busy || !undoStack.length} onClick={() => void runHistory('undo')}
                 aria-label="撤销" title={undoStack.length ? `撤销：${undoStack[undoStack.length - 1].label}（Ctrl/⌘+Z）` : '没有可撤销的操作'}>↶ 撤销</button>
@@ -1260,12 +1260,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
         )}
       </div>
 
-      <Card id="review-output" title="生成与导出" hint="确认剪辑后生成成片，试听满意再下载。重叠的删除区间只删一次。">
-        {session && <div className="episode-meta">
-          <h3>节目封面</h3>
-          <CoverPicker session={session} onChange={(updated) => { setSession(updated); onDataChange() }} disabled={busy} />
-        </div>}
+      <Card id="review-output" title="生成与导出" hint="确认剪辑后生成成片，试听满意再下载。">
         <div className="render-actions">
+          <span className="render-actions__label">成片设置</span>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" checked={smoothCuts} disabled={busy} onChange={(event) => setSmoothCuts(event.target.checked)} />
             平滑剪辑
@@ -1281,9 +1278,10 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
             ? <button className="btn btn--primary btn--warn" disabled={busy || !ready} onClick={() => { setFilter('review'); goToSection('review-decisions') }}>
                 先确认 {pending.length} 条建议 →
               </button>
-            : <button className="btn btn--primary" disabled={busy || !ready || pending.length > 0 || !!conflict} onClick={handleRender}
+            : <button className={rendered && !rendered.stale && !rendering ? 'btn' : 'btn btn--primary'} disabled={busy || !ready || pending.length > 0 || !!conflict} onClick={handleRender}
                 title={conflict ? '请先处理选择冲突' : undefined}>
-                {rendering ? `生成中 ${Math.round((renderJob?.progress ?? 0) * 100)}%` : conflict ? '先处理选择冲突' : '生成剪辑音频'}
+                {/* 成片已是最新时，主操作变成下方的试听下载，这里降为次要的“重新生成” */}
+                {rendering ? `生成中 ${Math.round((renderJob?.progress ?? 0) * 100)}%` : conflict ? '先处理选择冲突' : rendered && !rendered.stale ? '重新生成' : '生成剪辑音频'}
               </button>}
         </div>
         {rendering && renderJob && (
@@ -1304,6 +1302,8 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
             <div className="export-groups">
               <div className="export-group">
                 <h3>音频</h3>
+                {/* 封面只写进导出的 MP3 / M4A，放在下载按钮旁边，而不是挡在“生成”之前 */}
+                {session && <div className="export-cover"><CoverPicker session={session} onChange={(updated) => { setSession(updated); onDataChange() }} disabled={busy} /></div>}
                 <div className="export-group__row">
                   {needsManagedDownload()
                     ? <button className="btn" disabled={busy} onClick={handleSaveWav}>WAV 无损</button>

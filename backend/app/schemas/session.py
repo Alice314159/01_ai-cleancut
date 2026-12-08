@@ -87,6 +87,11 @@ class RecordingSessionListItemOut(PersistenceStatusOut):
     live_analysis_status: str
     processing_status: str
     total_duration_ms: int
+    # 剪辑进度：列表卡片据此显示“已转写 / 待确认 N 条 / 已有成片”
+    transcribed: bool = False
+    pending_decision_count: int = 0
+    decision_count: int = 0
+    rendered: bool = False
     created_at_ns: int = Field(default=0, exclude=True)
     cover_filename: str | None = Field(default=None, exclude=True)
 

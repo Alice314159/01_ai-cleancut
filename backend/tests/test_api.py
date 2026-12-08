@@ -100,8 +100,23 @@ class TestSessionCrud:
         body = resp.json()
         assert len(body) == 2
         for item in body:
-            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus", "createdAt", "coverVersion"}
+            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus", "createdAt", "coverVersion", "transcribed", "pendingDecisionCount", "decisionCount", "rendered"}
             assert item["createdAt"].endswith("+00:00")
+
+    def test_list_sessions_reports_editing_progress(self, client, isolated_backend):
+        from app.models import EditDecision
+        sid = client.post("/api/sessions", json={"title": "进度"}).json()["id"]
+        item = next(i for i in client.get("/api/sessions").json() if i["id"] == sid)
+        assert (item["transcribed"], item["pendingDecisionCount"], item["decisionCount"], item["rendered"]) == (False, 0, 0, False)
+        with isolated_backend() as db:
+            common = dict(session_id=sid, start_ms=0, end_ms=100, confidence=1.0, source="user")
+            db.add(EditDecision(action="DELETE_FILLER", accepted=None, **common))
+            db.add(EditDecision(action="DELETE_FILLER", accepted=True, **common))
+            db.add(EditDecision(action="KEEP_PROTECTED", accepted=None, hard_protected=True, **common))
+            db.commit()
+        item = next(i for i in client.get("/api/sessions").json() if i["id"] == sid)
+        assert item["pendingDecisionCount"] == 1
+        assert item["decisionCount"] == 3
 
     def test_list_sessions_newest_first(self, client):
         """id 是随机 hex，不能作为排序依据；列表必须按创建先后倒序。"""

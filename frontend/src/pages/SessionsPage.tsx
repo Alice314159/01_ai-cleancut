@@ -23,6 +23,22 @@ const UPLOAD_LABEL: Record<string, string> = { NOT_STARTED: '尚未收到', COMP
 const MERGE_LABEL: Record<string, string> = { NOT_STARTED: '待合并', MERGING: '合并校验中', VERIFIED: '已校验', FAILED: '失败' }
 const CAPTURE_LABEL: Record<string, string> = { IDLE: '未开始', RECORDING: '录制中', PAUSED: '已暂停', STOPPED: '已停止', IMPORTING: '导入中', DEVICE_LOST: '设备断开', RECONNECTING: '重新连接中', ABANDONED: '已中断' }
 
+/** 采集 / 接收 / 校验 / 增强是否都处在“正常结束”或“没做也没关系”的状态——是则卡片不再展示这些内部流水线状态。 */
+function pipelineSettled(row: SessionListItem): boolean {
+  return row.captureStatus === 'STOPPED'
+    && ['COMPLETED', 'NOT_STARTED'].includes(row.uploadStatus) && row.serverMergeStatus === 'VERIFIED'
+    && ['NOT_STARTED', 'DONE', 'COMPLETED'].includes(row.processingStatus)
+}
+
+/** 卡片上的主按钮：用户最可能的下一步。 */
+function primaryAction(row: SessionListItem, route: RouteKey): string {
+  if (route === 'record') return row.captureStatus === 'IDLE' ? '开始录制' : '继续录制'
+  if (route === 'enhance') return '查看处理'
+  if (row.rendered && !row.pendingDecisionCount) return '查看成片'
+  if (row.pendingDecisionCount) return '去确认'
+  return row.transcribed || row.decisionCount ? '继续剪辑' : '开始剪辑'
+}
+
 /** 音频就绪后直接继续剪辑，增强是可选步骤。 */
 function routeForRow(row: SessionListItem): RouteKey {
   // 重新连接中的会话也回到录制页：那里会把本机缓存的未上传录音补传上去
@@ -144,7 +160,7 @@ export function SessionsPage({
         </div>
         <details className="sessions-help">
           <summary>ⓘ 状态说明</summary>
-          <p>分别显示采集、服务端接收、合并校验和增强状态，每 2 秒刷新。增强为可选步骤。录音中断网时会先保存在本机，网络恢复后自动补传；离线时关闭了页面，重新打开该会话即可补传（服务端保留 5 分钟）。</p>
+          <p>卡片显示剪辑进度（转写、待确认、成片）；采集、接收、校验或增强未正常结束时，才会额外显示这些处理阶段。每 2 秒刷新。录音中断网时会先保存在本机，网络恢复后自动补传；离线时关闭了页面，重新打开该会话即可补传（服务端保留 5 分钟）。</p>
         </details>
       </div>
 
@@ -160,13 +176,16 @@ export function SessionsPage({
         <div className="sessions-toolbar__actions">
           <button className="btn btn--primary" onClick={() => onCreateSession(newSessionProject)}>开始新录制</button>
           <ImportAudioButton onImport={(file) => onImportAudio(file, newSessionProject)} busy={importing} />
-        </div>
-        <div className="sessions-project-setting">
-          <span>显示 {filteredRows.length} 条记录</span>
-          <label>新录制／导入归属项目
-            <input list="project-suggestions" value={projectInput} onChange={(event) => setProjectInput(event.target.value)}
-              placeholder="proj_default" aria-label="新建会话所属项目" />
-          </label>
+          {/* 新建归属项目紧跟在新建按钮后，和上面的“按项目筛选”分开，避免两个项目控件混淆 */}
+          <details className="export-menu sessions-project-setting">
+            <summary className="btn btn--link" title="新录制和导入的音频保存到哪个项目">保存到 {newSessionProject} ▾</summary>
+            <div className="export-menu__list">
+              <label>新录制／导入保存到项目
+                <input list="project-suggestions" value={projectInput} onChange={(event) => setProjectInput(event.target.value)}
+                  placeholder="proj_default" aria-label="新建会话所属项目" />
+              </label>
+            </div>
+          </details>
           <datalist id="project-suggestions">{projects.map((p) => <option key={p} value={p} />)}</datalist>
         </div>
       </section>
@@ -199,7 +218,9 @@ export function SessionsPage({
         {filteredRows.map((r) => {
           const status = PROCESSING_LABEL[r.processingStatus] ?? { label: r.processingStatus }
           const busy = busyId === r.id
-          const open = () => onSelectSession(r.id, routeForRow(r))
+          const route = routeForRow(r)
+          const open = () => onSelectSession(r.id, route)
+          const settled = pipelineSettled(r)
           const created = createdLabel(r.createdAt)
 
           if (editingId === r.id) {
@@ -244,28 +265,40 @@ export function SessionsPage({
           return (
             <div className="session-row" key={r.id}>
               <div className="session-row__header">
-                <button type="button" className={`session-cover${r.coverVersion ? '' : ' session-cover--empty'}`} onClick={open} tabIndex={-1} aria-hidden="true">
-                  {r.coverVersion ? <img src={api.coverUrl(r.id, r.coverVersion)} alt="" loading="lazy" /> : <span>{r.title.trim().slice(0, 1) || '·'}</span>}
-                </button>
+                {r.coverVersion && <button type="button" className="session-cover" onClick={open} tabIndex={-1} aria-hidden="true">
+                  <img src={api.coverUrl(r.id, r.coverVersion)} alt="" loading="lazy" />
+                </button>}
                 <button className="session-row__title" aria-label={`打开会话 ${r.title}`} onClick={open}>{r.title}</button>
                 <div className="session-row__acts">
-                  <button className="iconbtn" aria-label="重命名或修改项目" title="重命名或修改项目" disabled={busy} onClick={() => startEdit(r)}>✎</button>
-                  <button className="iconbtn" aria-label="删除会话" title="删除会话" disabled={busy} onClick={() => { setDeletingId(r.id); setEditingId(null); setRowError(null) }}>🗑</button>
+                  <button className="btn btn--primary session-row__open" onClick={open}>{primaryAction(r, route)}</button>
+                  <details className="export-menu session-row__more">
+                    <summary className="iconbtn" aria-label="更多操作" title="更多操作">⋯</summary>
+                    <div className="export-menu__list" role="menu">
+                      <button role="menuitem" disabled={busy} onClick={() => startEdit(r)}>重命名 / 修改项目</button>
+                      <button role="menuitem" className="danger" disabled={busy} onClick={() => { setDeletingId(r.id); setEditingId(null); setRowError(null) }}>删除会话…</button>
+                    </div>
+                  </details>
                 </div>
               </div>
               <div className="session-row__meta">
-                <span className="mono">{r.id}</span>
                 <button className="session-project" onClick={() => setProjectFilter(r.projectId)} title="按此项目筛选">{r.projectId}</button>
                 <span>{MODE_LABEL[r.captureMode]}</span>
                 {created && <time dateTime={r.createdAt ?? undefined}>{created}</time>}
                 <span className="session-row__duration">{dur(r.totalDurationMs)}</span>
               </div>
-              <div className="session-row__stages" aria-label="处理阶段">
+              {route === 'review' && <div className="session-row__progress" aria-label="剪辑进度">
+                <Chip tone={r.transcribed ? 'committed' : undefined}>{r.transcribed ? '已转写' : '未转写'}</Chip>
+                {!!r.pendingDecisionCount && <Chip tone="provisional">待确认 {r.pendingDecisionCount} 条</Chip>}
+                {!r.pendingDecisionCount && !!r.decisionCount && <Chip>剪辑 {r.decisionCount} 处</Chip>}
+                {r.rendered && <Chip tone="committed">已生成成片</Chip>}
+                {['DONE', 'COMPLETED'].includes(r.processingStatus) && <Chip>已增强</Chip>}
+              </div>}
+              {!settled && <div className="session-row__stages" aria-label="处理阶段">
                 <SessionStage label="采集" value={CAPTURE_LABEL[r.captureStatus] ?? r.captureStatus} status={r.captureStatus} />
                 <SessionStage label="接收" value={UPLOAD_LABEL[r.uploadStatus] ?? (r.uploadStatus === 'RECEIVING' ? (r.captureStatus === 'STOPPED' ? '已接收，待校验' : '接收中') : r.uploadStatus)} status={r.uploadStatus} />
                 <SessionStage label="校验" value={MERGE_LABEL[r.serverMergeStatus] ?? r.serverMergeStatus} status={r.serverMergeStatus} />
                 <SessionStage label="增强 · 可选" value={status.label} status={r.processingStatus} />
-              </div>
+              </div>}
             </div>
           )
         })}
