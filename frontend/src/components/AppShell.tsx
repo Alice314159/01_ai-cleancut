@@ -6,15 +6,14 @@ export const ROUTES: {
   key: RouteKey
   label: string
   glyph: string
-  /** 侧栏左侧的编号——只在流程真的有先后时才用编号，这里确实有 */
-  step: string
   badge?: string
 }[] = [
   // 按实际使用顺序：先在会话里新建/导入，再录制、（可选）增强，最后剪辑并导出。
-  { key: 'sessions', label: '会话', glyph: '☰', step: '00' },
-  { key: 'record', label: '录制', glyph: '●', step: '01' },
-  { key: 'enhance', label: '增强', glyph: '≈', step: '02', badge: '可选' },
-  { key: 'review', label: '剪辑导出', glyph: '✂', step: '03' },
+  // 不再标 00–03 编号：剪辑页内有自己的步骤条，两套编号同时出现会互相打架。
+  { key: 'sessions', label: '会话', glyph: '☰' },
+  { key: 'record', label: '录制', glyph: '●' },
+  { key: 'enhance', label: '增强', glyph: '≈', badge: '可选' },
+  { key: 'review', label: '剪辑导出', glyph: '✂' },
 ]
 
 /**
@@ -24,16 +23,20 @@ export const ROUTES: {
 export function AppShell({
   route,
   sessionId,
+  hideRecord = false,
   onNavigate,
   strip,
   children,
 }: {
   route: RouteKey
   sessionId: string | null
+  /** 导入的会话没有录制环节，导航里不再给一个只有提示语的空页面 */
+  hideRecord?: boolean
   onNavigate: (r: RouteKey) => void
   strip: ReactNode
   children: ReactNode
 }) {
+  const routes = hideRecord ? ROUTES.filter((r) => r.key !== 'record') : ROUTES
   return (
     <div className="app-root">
       <a className="skip-link" href="#main-content">
@@ -49,14 +52,14 @@ export function AppShell({
           </div>
 
           <div className="rail__nav">
-            {ROUTES.map((r) => (
+            {routes.map((r) => (
               <button
                 key={r.key}
                 className="navitem"
                 aria-current={route === r.key ? 'page' : undefined}
                 onClick={() => onNavigate(r.key)}
               >
-                <span className="navitem__idx mono">{r.step}</span>
+                <span className="navitem__idx" aria-hidden="true">{r.glyph}</span>
                 <span>{r.label}</span>
                 {r.badge && <span className="navitem__badge">{r.badge}</span>}
               </button>
@@ -87,7 +90,7 @@ export function AppShell({
       </div>
 
       <nav className="tabbar" aria-label="主导航">
-        {ROUTES.map((r) => (
+        {routes.map((r) => (
           <button
             key={r.key}
             aria-current={route === r.key ? 'page' : undefined}

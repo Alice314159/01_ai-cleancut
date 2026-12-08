@@ -69,6 +69,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
   const masterAudioRef = useRef<HTMLAudioElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const previewEndRef = useRef<number | null>(null)
+  // “试听删除后”：播放到 skipFrom 时直接跳到 skipTo，模拟剪掉这段后的效果。
+  const previewSkipRef = useRef<{ fromSec: number; toSec: number } | null>(null)
+  const moreMenuRef = useRef<HTMLDetailsElement>(null)
   const wordAnchorRef = useRef<SelectableSpan | null>(null)
   const draggingRef = useRef(false)
   const dragStartRef = useRef<SelectableSpan | null>(null)
@@ -296,6 +299,17 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
       previewEndRef.current = null
       setError('试听未能自动开始，请点击播放器。')
     })
+  }
+
+  /** 试听删除后的效果：从上下文起点播放，到删除起点时跳过这段，播到上下文终点停。 */
+  const previewWithoutRange = (d: EditDecision) => {
+    const audio = audioRef.current
+    if (!audio) return
+    const range = sentenceRangeForDecision(d)
+    const startMs = Math.min(range.startMs, Math.max(0, d.startMs - 2000))
+    const endMs = Math.max(range.endMs, Math.min(totalMs || d.endMs + 2000, d.endMs + 2000))
+    previewRange(startMs, endMs, d.id)
+    previewSkipRef.current = { fromSec: d.startMs / 1000, toSec: d.endMs / 1000 }
   }
 
   const clearWordSelection = () => {
@@ -795,6 +809,12 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
     })
   }
 
+  const languageSelect = (
+    <select aria-label="识别语言" value={language} disabled={busy || asrRunning} onChange={(event) => setLanguage(event.target.value as 'auto' | 'zh' | 'en')}>
+      <option value="auto">自动识别</option><option value="zh">中文</option><option value="en">英文</option>
+    </select>
+  )
+
   const playingSentenceIdx = playingTokenId != null ? sentenceInfo.tokenToSentence.get(playingTokenId) : undefined
 
   const transcriptExportable = transcript.length > 0 && transcript.every((t) => t.jobId && t.endMs != null)
@@ -819,7 +839,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
       {error && <div className="card" role="alert">{error} <button className="btn" disabled={busy} onClick={() => void perform(async () => { await loadAll() })}>刷新数据</button></div>}
       <div className="page-head review-head">
         <div>
-          <div className="eyebrow">03 · 剪辑与导出</div>
+          <div className="eyebrow">剪辑与导出</div>
           {titleDraft === null ? (
             <h1 className="review-title">
               <span>{session?.title ?? '剪辑与导出'}</span>
@@ -837,15 +857,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
           <p className="review-head__desc">在转写里选中要删的内容或重录，确认建议后生成成片并导出。时间均以剪辑前的录音为准。</p>
         </div>
         <div className="review-head__side">
-        <div className="history-bar" role="group" aria-label="撤销与重做">
-          <button type="button" className="btn" disabled={busy || !undoStack.length} onClick={() => void runHistory('undo')}
-            title={undoStack.length ? `撤销：${undoStack[undoStack.length - 1].label}（Ctrl/⌘+Z）` : '没有可撤销的操作'}>↶ 撤销</button>
-          <button type="button" className="btn" disabled={busy || !redoStack.length} onClick={() => void runHistory('redo')}
-            title={redoStack.length ? `重做：${redoStack[redoStack.length - 1].label}（Ctrl/⌘+Shift+Z）` : '没有可重做的操作'}>↷ 重做</button>
-        </div>
         <dl className="review-metrics" aria-label="剪辑概况">
           <div><dt>原长</dt><dd>{totalMs > 0 ? dur(totalMs) : '—'}</dd></div>
-          <div className={savedMs > 0 ? 'is-ok' : undefined}><dt>{savedMs >= 0 ? '预计缩短' : '预计增加'}</dt><dd>{dur(Math.abs(savedMs))}</dd></div>
+          <div className={savedMs > 0 ? 'is-ok' : undefined}><dt>{savedMs >= 0 ? '预计缩短' : '预计增加'}</dt><dd>{savedMs === 0 ? '—' : dur(Math.abs(savedMs))}</dd></div>
           <div className={pending.length ? 'is-warn' : undefined}><dt>待确认</dt><dd>{pending.length}</dd></div>
         </dl>
         </div>
@@ -853,7 +867,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
 
       <section className="workflow-guide review-workflow" aria-label="剪辑流程">
         <ol className="workflow-steps">
-          <li aria-current={!ready ? 'step' : undefined}>1 · 准备音频{ready ? ' ✓' : ''}</li><li aria-current={ready && decisions.length === 0 ? 'step' : undefined}>2 · 转写与选段</li>
+          <li aria-current={!ready ? 'step' : undefined}>1 · 准备音频{ready ? ' ✓' : ''}</li>
+          <li className="workflow-steps__optional"><button type="button" className="btn btn--link" onClick={onEnhance} disabled={busy || asrRunning} title="降噪、修复破音；不影响已做的剪辑">可选 · 调整音质</button></li>
+          <li aria-current={ready && decisions.length === 0 ? 'step' : undefined}>2 · 转写与选段</li>
           <li aria-current={pending.length ? 'step' : undefined}>3 · 确认建议</li><li aria-current={ready && decisions.length > 0 && !pending.length ? 'step' : undefined}>4 · 生成导出</li>
         </ol>
         <p role="status">{!ready ? (session?.liveAnalysisStatus === 'FAILED' ? '音频分析失败，请重新录制或导入。' : '正在准备音频，请等待分析完成。') : asrRunning ? '正在转写，你可以先试听音频。' : conflict ? '请先处理下方的选择冲突。' : pending.length ? <>还有 <button type="button" className="pill-badge pill-badge--warn" onClick={() => { setFilter('review'); goToSection('review-decisions') }}>{pending.length} 条待确认</button> 建议，接受后才会删除。</> : rendered && !rendered.stale ? '成片已生成，试听满意后下载音频和字幕。' : !transcript.length ? '先转写文字，再直接选择需要删除的词句；也可以用秒数手动剪辑。' : decisions.length === 0 ? '转写已完成。点击文字选中要删除的内容，或生成剪辑建议。' : '选择已确认，可以生成成片了。'}</p>
@@ -869,7 +885,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
               跳过转写，导出完整音频
             </button>
           )}
-          <button className="btn btn--link" onClick={onEnhance} disabled={busy || asrRunning}>需要降噪？调整音质</button>
+          <button className="btn btn--link review-enhance-link" onClick={onEnhance} disabled={busy || asrRunning}>需要降噪？调整音质</button>
         </div>
       </section>
       {conflict && <Card title="剪辑选择冲突">
@@ -898,9 +914,20 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
 
       <div className="review-workspace">
         <div className="review-transcript-column">
-          <Card id="review-transcript" title="转写与选词" hint="点击文字试听；点起点和终点或拖选来选中，再删除或重录。时间戳为模型估计，删除前请试听核对。">
+          <Card id="review-transcript" title="转写与选词" hint="点击文字试听；点起点和终点或拖选来选中，再删除或重录。时间戳为模型估计，删除前请试听核对。"
+            action={<div className="history-bar" role="group" aria-label="撤销与重做">
+              <button type="button" className="btn" disabled={busy || !undoStack.length} onClick={() => void runHistory('undo')}
+                aria-label="撤销" title={undoStack.length ? `撤销：${undoStack[undoStack.length - 1].label}（Ctrl/⌘+Z）` : '没有可撤销的操作'}>↶ 撤销</button>
+              <button type="button" className="btn" disabled={busy || !redoStack.length} onClick={() => void runHistory('redo')}
+                aria-label="重做" title={redoStack.length ? `重做：${redoStack[redoStack.length - 1].label}（Ctrl/⌘+Shift+Z）` : '没有可重做的操作'}>↷ 重做</button>
+            </div>}>
             <div className="review-player">
               {source && <audio ref={audioRef} onTimeUpdate={(event) => {
+          const skip = previewSkipRef.current
+          if (skip && event.currentTarget.currentTime >= skip.fromSec - 0.05) {
+            previewSkipRef.current = null
+            if (event.currentTarget.currentTime < skip.toSec) event.currentTarget.currentTime = skip.toSec
+          }
           if (previewEndRef.current != null && event.currentTarget.currentTime >= previewEndRef.current) {
             event.currentTarget.pause()
             previewEndRef.current = null
@@ -908,18 +935,30 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
           const currentMs = event.currentTarget.currentTime * 1000
           const active = transcript.find((t) => t.jobId && t.endMs != null && t.startMs <= currentMs && currentMs < t.endMs)
           setPlayingTokenId((prev) => { const next = active?.id ?? null; return next === prev ? prev : next })
-        }} onPlay={pauseOtherReviewAudio} onPause={() => { previewEndRef.current = null; setPreviewDecisionId(null); setPlayingTokenId(null) }} aria-label="剪辑前试听" controls preload="metadata" src={api.audioUrl(sessionId, source.id)} style={{ width: '100%' }} />}
+        }} onPlay={pauseOtherReviewAudio} onPause={() => { previewEndRef.current = null; previewSkipRef.current = null; setPreviewDecisionId(null); setPlayingTokenId(null) }} aria-label="剪辑前试听" controls preload="metadata" src={api.audioUrl(sessionId, source.id)} style={{ width: '100%' }} />}
               {!source && <p className="card__hint">音频准备好后可在这里试听剪辑前的录音。</p>}
             </div>
             <div className="transcript-toolbar">
-              <label className="inline-field">识别语言 <select aria-label="识别语言" value={language} disabled={busy || asrRunning} onChange={(event) => setLanguage(event.target.value as 'auto' | 'zh' | 'en')}>
-                <option value="auto">自动识别</option><option value="zh">中文</option><option value="en">英文</option>
-              </select></label>
-              <button className={transcript.length ? 'btn' : 'btn btn--primary'} onClick={handleTranscribe} disabled={busy || !ready || asrRunning}>
-                {asrRunning ? '转写进行中…' : transcript.length ? '重新转写' : '开始本机转写'}
-              </button>
-              {transcript.length > 0 && <button className="btn" onClick={handleSuggest} disabled={busy || !ready || asrRunning || transcript.some((token) => !token.jobId || token.endMs == null)}
-                title="相邻重复和口吃会在转写后自动提示；语气词需手动查找。建议需试听确认。">查找重复、口吃与语气词</button>}
+              {!transcript.length ? <>
+                <label className="inline-field">识别语言 {languageSelect}</label>
+                <button className="btn btn--primary" onClick={handleTranscribe} disabled={busy || !ready || asrRunning}>
+                  {asrRunning ? '转写进行中…' : '开始本机转写'}
+                </button>
+              </> : <>
+                <button className="btn" onClick={handleSuggest} disabled={busy || !ready || asrRunning || transcript.some((token) => !token.jobId || token.endMs == null)}
+                  title="相邻重复和口吃会在转写后自动提示；语气词需手动查找。建议需试听确认。">查找重复、口吃与语气词</button>
+                {/* 重新转写会替换现有文字，是低频操作：收进“更多”，执行前确认。 */}
+                <details className="export-menu transcript-more" ref={moreMenuRef}>
+                  <summary className="btn" aria-label="更多转写操作">{asrRunning ? '转写进行中…' : '更多 ▾'}</summary>
+                  <div className="export-menu__list transcript-more__list">
+                    <label className="inline-field">识别语言 {languageSelect}</label>
+                    <button type="button" disabled={busy || !ready || asrRunning} onClick={() => {
+                      if (moreMenuRef.current) moreMenuRef.current.open = false
+                      if (window.confirm('重新转写会替换现有的转写文字。已做的剪辑按时间保留，但文字可能和原来不同。继续吗？')) handleTranscribe()
+                    }}>重新转写…</button>
+                  </div>
+                </details>
+              </>}
             </div>
             {pendingRepetitions > 0 && <button className="pill-badge pill-badge--warn" onClick={() => goToSection('review-decisions')}>疑似重复 / 口吃 {pendingRepetitions} 处 · 复核 →</button>}
             {suggestionMessage && <p role="status">{suggestionMessage}</p>}
@@ -1056,7 +1095,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
         <Card
           id="review-decisions"
           title="剪辑决策"
-          hint="点击一行展开详情；聚焦某条决策后按 A 接受、R 拒绝，无需逐个点击。"
+          hint="点击一行在转写中定位并展开，可试听删除前后。"
           action={
             <div className="decision-batch-acts">
               <div className="segmented" role="group" aria-label="筛选">
@@ -1077,6 +1116,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
             </div>
           }
         >
+          <p className="decision-keys wide-only" aria-hidden="true">选中一行后按 <kbd>A</kbd> 接受 · <kbd>R</kbd> 拒绝 · <kbd>Tab</kbd> 下一条</p>
           {shown.length === 0 && <p className="card__hint">没有符合筛选条件的决策。</p>}
           <div className="decision-list">
           {shown.map((d) => {
@@ -1101,6 +1141,8 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
                   onClick={() => { toggleDecisionDetail(d.id); jumpToTranscript(d) }}
                   onMouseEnter={() => setHoveredDecisionId(d.id)}
                   onMouseLeave={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
+                  onFocus={() => setHoveredDecisionId(d.id)}
+                  onBlur={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
                 >
                   <span className="decision__tc">
                     {tc(d.startMs)}<span className="decision__dur">+{((d.endMs - d.startMs) / 1000).toFixed(1)}s</span>
@@ -1159,7 +1201,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
                         const range = sentenceRangeForDecision(d)
                         previewRange(range.startMs, range.endMs, d.id)
                         jumpToTranscript(d)
-                      }}>试听上下文</button>
+                      }}>试听原声</button>
+                      {isCutAction(d.action) && <button className="btn" disabled={!source} onClick={() => { previewWithoutRange(d); jumpToTranscript(d) }}
+                        title="播放这段前后的内容，并跳过要删除的部分">试听删除后</button>}
                     </div>
                   </div>
                 )}
@@ -1233,9 +1277,14 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
               {Object.entries(LOUDNESS_TARGET_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button className="btn btn--primary" disabled={busy || !ready || pending.length > 0 || !!conflict} onClick={handleRender}>
-            {rendering ? `生成中 ${Math.round((renderJob?.progress ?? 0) * 100)}%` : '生成剪辑音频'}
-          </button>
+          {pending.length > 0 && !rendering
+            ? <button className="btn btn--primary btn--warn" disabled={busy || !ready} onClick={() => { setFilter('review'); goToSection('review-decisions') }}>
+                先确认 {pending.length} 条建议 →
+              </button>
+            : <button className="btn btn--primary" disabled={busy || !ready || pending.length > 0 || !!conflict} onClick={handleRender}
+                title={conflict ? '请先处理选择冲突' : undefined}>
+                {rendering ? `生成中 ${Math.round((renderJob?.progress ?? 0) * 100)}%` : conflict ? '先处理选择冲突' : '生成剪辑音频'}
+              </button>}
         </div>
         {rendering && renderJob && (
           <div className="render-progress" role="status">
@@ -1244,7 +1293,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance }: { sessionId: 
             <span className="card__hint">在服务端后台进行，离开页面也会继续。</span>
           </div>
         )}
-        {pending.length > 0 && <button className="review-pending-pill" onClick={() => goToSection('review-decisions')}>⚠ 还有 {pending.length} 条待确认，处理后才能生成 →</button>}
+        {pending.length > 0 && !rendering && <p className="card__hint">待确认的建议接受或拒绝后才能生成；也可以在剪辑决策里“确认全部待定项”。</p>}
 
         {rendered && (
           <div style={{ marginTop: 12 }}>

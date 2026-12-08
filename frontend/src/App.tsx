@@ -117,6 +117,7 @@ export default function App() {
       <AppShell
         route={route}
         sessionId={sessionId}
+        hideRecord={session?.captureMode === 'batch'}
         onNavigate={setRoute}
         strip={
           <div className="topbar">

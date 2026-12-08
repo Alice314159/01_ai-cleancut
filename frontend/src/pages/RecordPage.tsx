@@ -90,7 +90,7 @@ export function RecordPage({
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">01 · 录制</div>
+          <div className="eyebrow">录制</div>
           <h1>语音录制</h1>
           <p>
             录制过程中检测音量、削波和突发噪声。录完后可在复核页启动本机转写并生成剪辑建议；录制中暂不识别文字或口误。
