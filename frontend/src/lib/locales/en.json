@@ -1479,5 +1479,12 @@
   "正在识别第一段语音…": "Recognizing the first passage…",
   "实时预览，识别完成后自动换成可选词剪辑的文字。": "Live preview. When recognition finishes, it is replaced by text you can select and edit.",
   "下载第 {0} 句": "Download sentence {0}",
-  "下载本句 WAV": "Download this sentence as WAV"
+  "下载本句 WAV": "Download this sentence as WAV",
+  "保存前还需：": "Before saving:",
+  "使用前还需：": "Before using:",
+  "录制或上传参考录音": "Record or upload a reference clip",
+  "参考录音质量不可用，请换一段更清晰的录音": "The reference is unusable; use a clearer recording",
+  "填写声音名称": "Enter a voice name",
+  "填写参考录音对应文字": "Enter the text spoken in the reference",
+  "勾选“我已试听参考片段…”确认框": "Tick the “I have listened to the reference…” checkbox"
 }

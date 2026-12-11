@@ -9,6 +9,16 @@ import { DocumentImport } from './DocumentImport'
 
 type SavedVoice = { id: string; name: string; options: RoleVoice; quality?: ReferenceQuality }
 const NEW_VOICE = '__new_voice__'
+
+export function voiceCreateBlockers({hasReference,confirmed,unusable,needsName,hasName,needsText,hasText}:{hasReference:boolean;confirmed:boolean;unusable:boolean;needsName:boolean;hasName:boolean;needsText:boolean;hasText:boolean}) {
+  const blockers:string[]=[]
+  if(!hasReference)blockers.push('录制或上传参考录音')
+  else if(unusable)blockers.push('参考录音质量不可用，请换一段更清晰的录音')
+  if(needsName&&!hasName)blockers.push('填写声音名称')
+  if(needsText&&!hasText)blockers.push('填写参考录音对应文字')
+  if(hasReference&&!confirmed)blockers.push('勾选“我已试听参考片段…”确认框')
+  return blockers
+}
 const LAST_VOICE_KEY = 'cleancut.lastVoiceProfileId'
 function readLastVoice(key:string) { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
 function rememberVoice(id:string,key:string) { try { localStorage.setItem(key,id) } catch { /* the current selection still works for this session */ } }
@@ -135,6 +145,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
     finally { setBusy(false) }
   }
   const model = models.find(item => item.id === draft.model)
+  const blockers = voiceCreateBlockers({hasReference:!!newReference,confirmed:referenceConfirmed,unusable:quality?.level==='unusable',needsName:saveToLibrary,hasName:!!name.trim(),needsText:!!model?.referenceText,hasText:!!draft.reference_text.trim()})
   const useRecordingOnce = () => {
     if(!newReference||!referenceConfirmed||quality?.level==='unusable'||busy||capturing|| (!!model?.referenceText&&!draft.reference_text.trim()))return
     onSelect(newReference,draft)
@@ -184,11 +195,12 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
         <ReferenceQualityPanel quality={quality}/>
         <label>{uiText("参考录音对应文字")}{model?.referenceText ? uiText("（必填）") : uiText("（可选）")}<textarea rows={4} required={!!model?.referenceText} maxLength={2000} value={draft.reference_text} disabled={busy} placeholder={uiText("只填写这段录音里实际说出的内容")} onChange={event => setDraft(old => ({...old,reference_text:event.target.value}))}/></label>
         <DocumentImport disabled={busy} maxLength={2000} hasText={!!draft.reference_text} onText={text => setDraft(old => ({...old,reference_text:text}))}/>
-        <label><span><input type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
-        <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-create-form"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}>{draft.model === 'cosyvoice-3' ? <option value="auto">{uiText("跟随文稿")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
+        <label className="voice-confirm"><input type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
+        <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-engine-settings__row"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}>{draft.model === 'cosyvoice-3' ? <option value="auto">{uiText("跟随文稿")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
         <p className="card__hint">{uiText(saveToLibrary?"保存的是参考录音和声音配置；引擎未配置也可先保存，生成时需可用引擎。":"此录音仅用于当前配音；确认录音清晰后可直接使用。")}</p>
         {createError && <p role="alert">{uiLabel(createError)}</p>}
-        <div className="voice-flow-footer"><button type="button" className="btn" disabled={busy || capturing} onClick={() => setCreating(false)}>{uiText("取消")}</button>{saveToLibrary?<button type="submit" className="btn btn--primary" disabled={busy || capturing || !newReference || !referenceConfirmed || quality?.level === 'unusable' || !name.trim() || (!!model?.referenceText && !draft.reference_text.trim())}>{busy?uiText("正在处理，请稍候…"):uiText("保存并使用")}</button>:<button type="button" className="btn btn--primary" disabled={busy || capturing || !newReference || !referenceConfirmed || quality?.level === 'unusable' || (!!model?.referenceText && !draft.reference_text.trim())} onClick={useRecordingOnce}>{uiText("本次使用录音")}</button>}</div>
+        {!busy && !capturing && blockers.length>0 && <div className="voice-create-blockers" role="status"><strong>{uiText(saveToLibrary?"保存前还需：":"使用前还需：")}</strong><ul>{blockers.map(item=><li key={item}>{uiText(item)}</li>)}</ul></div>}
+        <div className="voice-flow-footer"><button type="button" className="btn" disabled={busy || capturing} onClick={() => setCreating(false)}>{uiText("取消")}</button>{saveToLibrary?<button type="submit" className="btn btn--primary" disabled={busy || capturing || blockers.length>0}>{busy?uiText("正在处理，请稍候…"):uiText("保存并使用")}</button>:<button type="button" className="btn btn--primary" disabled={busy || capturing || blockers.length>0} onClick={useRecordingOnce}>{uiText("本次使用录音")}</button>}</div>
       </form>
     </dialog>}
   </section>
