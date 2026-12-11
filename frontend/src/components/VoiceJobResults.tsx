@@ -61,10 +61,10 @@ export function VoiceJobResults<T extends ResultJob>({ jobs, modelName, children
       select(completed[index].id)
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({preventScroll:true})
     }}>{completed.map((job,index)=><button type="button" role="tab" id={`candidate-tab-${job.id}`} aria-controls={`candidate-panel-${job.id}`} aria-selected={selected?.id===job.id} tabIndex={selected?.id===job.id?0:-1} key={job.id} onClick={()=>select(job.id)}>
-      {job.options.candidate_name||uiText('候选 {0}',[completed.length-index])}{job.options.regenerated_index!=null&&<small> · {uiText('改第 {0} 句',[(job.options.segments?.findIndex(line=>line.index===job.options.regenerated_index)??-1)+1||job.options.regenerated_index+1])}</small>}{job.options.candidate_final&&<> · {uiText('最终版')}</>}
+      <CandidateLabel job={job} number={completed.length-index}/>
     </button>)}</div>}
     {selected&&<section className="voice-candidate" role="tabpanel" id={`candidate-panel-${selected.id}`} aria-labelledby={completed.length>1?`candidate-tab-${selected.id}`:undefined} aria-label={completed.length===1?uiText('候选 {0}',[1]):undefined} key={selected.id}>
-      <div className="voice-candidate__heading"><p>{modelName(selected)}</p><AudioQualityNotice job={selected}/></div>
+      <div className="voice-candidate__heading">{completed.length===1&&<strong className="voice-candidate__name"><CandidateLabel job={selected} number={1}/></strong>}<p>{modelName(selected)}</p><AudioQualityNotice job={selected}/></div>
       {!hideCandidateActions&&<CandidateActions job={selected} />}{children(selected)}
     </section>}
     {failed.length > 0 && <details className="voice-failed-history"><summary>{uiText('未完成任务（{0}）', [failed.length])}</summary>
@@ -78,6 +78,14 @@ export function VoiceJobResults<T extends ResultJob>({ jobs, modelName, children
       </section>)}
     </details>}
   </div>
+}
+
+/** Name (or number), the sentence this version changed, and the final mark — shared by tabs and a lone candidate. */
+function CandidateLabel({job,number}:{job:ResultJob;number:number}) {
+  const changed=job.options.regenerated_index
+  return <>{job.options.candidate_name||uiText('候选 {0}',[number])}
+    {changed!=null&&<small> · {uiText('改第 {0} 句',[(job.options.segments?.findIndex(line=>line.index===changed)??-1)+1||changed+1])}</small>}
+    {job.options.candidate_final&&<> · {uiText('最终版')}</>}</>
 }
 
 function FailureRecovery({job}:{job:ResultJob}) {

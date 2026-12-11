@@ -101,3 +101,14 @@ it('offers a per-sentence WAV download named after the sentence',()=>{
   expect(html).toContain('aria-label="下载第 3 句"')
   expect(html).toContain('/sentences/4/audio?download=true&amp;name=%E7%AC%AC3%E5%8F%A5-%E8%80%81%E5%B8%88')
 })
+
+it('shows the name, changed sentence and final mark of a lone candidate',()=>{
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,options:{...base.options,candidate_name:'我的定稿',candidate_final:true,
+    regenerated_index:2,segments:[{index:0,text:'a',audioVersionId:'a',startMs:0,endMs:100},{index:2,text:'b',audioVersionId:'b',startMs:100,endMs:200}]}}]}
+    modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).not.toContain('role="tab"')
+  expect(html).toContain('<strong class="voice-candidate__name">我的定稿<small> · 改第 2 句</small> · 最终版</strong>')
+  const unnamed=renderToStaticMarkup(<VoiceJobResults jobs={[base]} modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(unnamed).toContain('<strong class="voice-candidate__name">候选 1</strong>')
+  expect(unnamed).not.toContain('最终版</strong>')
+})
