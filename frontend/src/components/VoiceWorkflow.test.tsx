@@ -17,18 +17,33 @@ vi.mock('../lib/voiceDraft', () => ({
 }))
 afterEach(() => setLocale('zh',false))
 
-it.each([0,1,2])('restores legacy setup step %s with voice and script together and settings collapsed', step => {
+const navOf=(html:string)=>html.match(/<nav.*?<\/nav>/)?.[0] ?? ''
+
+it.each([0,2])('restores saved setup step %s at voice selection and keeps the script', step => {
   fixture.step=step
   const html=renderToStaticMarkup(<VoiceGenerationDialog sessionId="session1" onClose={()=>{}} onSaved={async()=>{}}/>)
-  const nav=html.match(/<nav.*?<\/nav>/)?.[0] ?? ''
-  expect(nav.match(/<button/g)).toHaveLength(2)
-  expect(nav).toContain('准备配音')
-  expect(nav).toContain('试听结果')
+  const nav=navOf(html)
+  expect(nav.match(/<button/g)).toHaveLength(3)
+  expect(nav).toContain('aria-current="step"><b>1</b>选择声音')
+  expect(nav).toContain('文稿与分段')
+  expect(nav).toContain('试听与交付')
+  expect(html).toContain('<section class="voice-step-panel"><h3>1 · 选择声音</h3>')
+  expect(html).toContain('我的测试文稿')
+  expect(html).toContain('<details class="voice-advanced" hidden="">')
+  expect(html).toContain('下一步：准备文稿')
+  expect(html).not.toContain('下一步 →')
+})
+
+it('restores saved setup step 1 at script and segmentation with more settings available but collapsed', () => {
+  fixture.step=1
+  const html=renderToStaticMarkup(<VoiceGenerationDialog sessionId="session1" onClose={()=>{}} onSaved={async()=>{}}/>)
+  expect(navOf(html)).toContain('aria-current="step"><b>2</b>文稿与分段')
+  expect(html).toContain('<section class="voice-step-panel"><h3>2 · 准备文稿与分段</h3>')
   expect(html).toContain('我的测试文稿')
   expect(html).toContain('<details class="voice-advanced">')
-  expect(html).not.toContain('下一步 →')
+  expect(html).not.toContain('<details class="voice-advanced" open')
+  expect(html).toContain('返回选择声音')
   expect(html).toContain('生成配音')
-  expect(html.match(/<section class="voice-step-panel">/g)?.length).toBeGreaterThanOrEqual(3)
 })
 
 it('provides three clear starting points in either interface language', () => {
@@ -43,20 +58,25 @@ it('provides three clear starting points in either interface language', () => {
 it('opens an explicit voice result link even when the saved draft was being edited', () => {
   fixture.step=0
   const html=renderToStaticMarkup(<VoiceGenerationDialog showResults sessionId="session1" onClose={()=>{}} onSaved={async()=>{}}/>)
-  expect(html).toContain('aria-current="step"><b>2</b>试听结果')
-  expect(html).toContain('返回准备，调整整段')
+  expect(html).toContain('aria-current="step"><b>3</b>试听与交付')
+  expect(html).toContain('返回文稿，调整分段')
 })
 
-it.each([0,1])('migrates multiplayer setup step %s into one preparation screen', step => {
+it.each([
+  [0, '<b>1</b>台词与角色', '下一步：分配角色声音'],
+  [1, '<b>2</b>为角色选声音', '生成多人配音'],
+] as const)('restores multiplayer setup step %s with the matching panel and action', (step, current, action) => {
   fixture.step=step
   const html=renderToStaticMarkup(<DialogueStudio sessionId="session1" onEditCandidate={async()=>{}}/>)
-  const nav=html.match(/<nav.*?<\/nav>/)?.[0] ?? ''
-  expect(nav.match(/<button/g)).toHaveLength(2)
+  const nav=navOf(html)
+  expect(nav.match(/<button/g)).toHaveLength(3)
+  expect(nav).toContain(`aria-current="step">${current}`)
+  expect(nav).toContain('试听与交付')
   expect(html).toContain('我的测试文稿')
-  expect(html).toContain('为每个角色选择声音')
-  expect(html).toContain('生成多人配音')
+  expect(html).toContain('2 · 为每个角色选择声音')
+  expect(html).toContain(action)
   expect(html).not.toContain('下一步 →')
-  expect(html.match(/<section class="voice-step-panel">/g)).toHaveLength(2)
+  expect(html.match(/<section class="voice-step-panel">/g)).toHaveLength(1)
 })
 
 it('opens an explicit finished-material link at preview and export', () => {

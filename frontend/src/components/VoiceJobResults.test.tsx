@@ -63,18 +63,22 @@ it('offers manual sentence playback and stop while generation is running',()=>{
 it('shows stopped-task recovery without counting it as a completed candidate',()=>{
   const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,status:'CANCELLED',canResume:true,resultVersionId:null}]}
     modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
-  expect(html).toContain('继续剩余部分')
-  expect(html).toContain('voice-failed-history" open=""')
+  // The latest unfinished task gets its own recovery card; older history stays collapsed.
+  expect(html).toMatch(/<section class="voice-recovery-card"[^>]*>.*上次生成未完成.*继续剩余部分/)
+  expect(html).toContain('<details class="voice-failed-history"><summary>未完成任务（1）')
+  expect(html).not.toContain('voice-failed-history" open')
   expect(html).toContain('可试听候选（0）')
 })
 
 it('shows candidate name, final selection and changed sentence in either language',()=>{
   setLocale('en',false)
+  // Names and the final mark appear on the candidate tabs, which show once there are two candidates.
   const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,options:{...base.options,candidate_name:'My preferred take',candidate_final:true,
-    regenerated_index:2,segments:[{index:0,text:'a',audioVersionId:'a',startMs:0,endMs:100},{index:2,text:'b',audioVersionId:'b',startMs:100,endMs:200}]}}]}
+    regenerated_index:2,segments:[{index:0,text:'a',audioVersionId:'a',startMs:0,endMs:100},{index:2,text:'b',audioVersionId:'b',startMs:100,endMs:200}]}},
+    {...base,id:'job0'}]}
     modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
-  expect(html).toContain('My preferred take')
-  expect(html).toContain('Final version')
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>My preferred take<small> · Sentence 2 changed<\/small> · Final version/)
+  expect(html).toContain('Unmark final version')
   expect(html).toContain('Changed in this version: sentence 2')
   expect(html).toContain('Delete this record')
   expect(html).not.toMatch(/[\u4e00-\u9fff]/)

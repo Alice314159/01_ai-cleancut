@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AppShell } from '../components/AppShell'
+import { SettingsPage } from '../pages/SettingsPage'
 import { VoiceTaskProgress, voiceTime } from '../components/VoiceTaskProgress'
 import { VoiceVerificationPanel } from '../components/VoiceCandidateReview'
 import { TranscriptionProgress } from '../components/TranscriptionProgress'
@@ -64,19 +65,26 @@ describe('interface language', () => {
     for (const theme of THEMES) expect(uiText(theme.label)).not.toMatch(/[\u4e00-\u9fff]/)
   })
 
-  it('renders both navigation layouts and selected language consistently', () => {
+  it('renders both navigation layouts in the selected language and links to settings', () => {
     setLocale('en', false)
     const html = renderToStaticMarkup(<AppShell route="sessions" sessionId={null} onNavigate={() => {}} strip={null}>我的文稿</AppShell>)
     expect(html).toContain('Workspace')
+    expect(html.match(/href="#settings"/g)).toHaveLength(2)
+    expect(html).toContain('我的文稿')
+    expect(html.replaceAll('我的文稿', '')).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('offers language and skin choices on the settings page in the selected language', () => {
+    setLocale('en', false)
+    const html = renderToStaticMarkup(<SettingsPage/>)
     expect(html).toContain('Color theme')
     expect(html).toContain('Comfort · Sage green')
     expect(html).toContain('<option value="en" selected="">English</option>')
-    expect(html).toContain('我的文稿')
     // The native language name remains recognizable in either locale.
-    expect(html.replaceAll('我的文稿', '').replaceAll('简体中文', '')).not.toMatch(/[\u4e00-\u9fff]/)
+    expect(html.replaceAll('简体中文', '')).not.toMatch(/[\u4e00-\u9fff]/)
   })
 
-  it('translates active generation and time units without altering the current script', () => {
+  it('translates active generation and time units without echoing script text into the progress card', () => {
     setLocale('en', false)
     expect(voiceTime(75)).toBe('1 min 15 sec')
     expect(voiceTime(3720)).toBe('1 hr 2 min')
@@ -85,8 +93,7 @@ describe('interface language', () => {
       totalSegments:44, phase:'synthesizing', currentSegment:1, currentText:'嗨，大家好。', elapsedSeconds:10, etaSeconds:null, errorMessage:null}}/>)
     expect(html).toContain('Generating segment 1 / 44')
     expect(html).toContain('10 sec')
-    expect(html).toContain('嗨，大家好。')
-    expect(html.replaceAll('嗨，大家好。', '')).not.toMatch(/[\u4e00-\u9fff]/)
+    expect(html).not.toMatch(/[\u4e00-\u9fff]/)
   })
 
   it('renders transcription progress and verification fallback in English', () => {

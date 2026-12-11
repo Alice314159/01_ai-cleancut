@@ -72,7 +72,8 @@ describe('voice candidate review', () => {
     expect(html).toContain('1 句未完成核对')
     expect(html).not.toContain('/versions/missing-audio/audio')
     expect(html).not.toContain('未发现文字差异')
-    expect(html).toContain('筛选核对句子')
+    // A single sentence needs no filter menu.
+    expect(html).not.toContain('筛选核对句子')
     expect(html).toContain('修改这句')
   })
 
@@ -94,7 +95,8 @@ describe('voice candidate review', () => {
     expect(html.match(/<audio /g)).toHaveLength(1)
     expect(html).toContain('<mark>去</mark>')
     expect(html).not.toContain('今天公园')
-    expect(html).toContain('有差异 (1)')
+    expect(html).toContain('1 处差异')
+    expect(html).not.toContain('review-filter')
     expect(html).not.toContain('<textarea')
   })
 })
@@ -112,10 +114,14 @@ it('does not highlight proper-name substitutions before opening details',()=>{
 
 it('keeps ignored sentences out of the default review queue without counting them as passed',()=>{
   const line={index:0,text:'Excerpt From',audioVersionId:'line',startMs:0,endMs:1000}
-  const verification:VoiceVerification={status:'COMPLETED',message:'完成',disclaimer:'请试听',segments:[{...line,expected:line.text,recognized:'错误',matches:false,issueCount:1,issues:[]}]}
-  const html=renderToStaticMarkup(<VoiceCandidateReview job={{...job,verification,options:{...job.options,segments:[line],ignored_review_indexes:[0]}}} disabled={false} onNewJob={()=>{}}/>)
+  const passed={index:2,text:'正文。',audioVersionId:'line2',startMs:1200,endMs:2000}
+  const verification:VoiceVerification={status:'COMPLETED',message:'完成',disclaimer:'请试听',segments:[
+    {...line,expected:line.text,recognized:'错误',matches:false,issueCount:1,issues:[]},
+    {...passed,expected:passed.text,recognized:passed.text,matches:true,issueCount:0,issues:[]}]}
+  const html=renderToStaticMarkup(<VoiceCandidateReview job={{...job,verification,options:{...job.options,segments:[line,passed],ignored_review_indexes:[0]}}} disabled={false} onNewJob={()=>{}}/>)
   expect(html).toContain('已忽略 (1)')
   expect(html).toContain('有差异 (0)')
+  expect(html).toContain('全部句子 (2)')
   expect(html).toContain('查看全部句子')
   expect(html).not.toContain('class="voice-sentence-preview"')
   expect(html).not.toContain('核对通过')
