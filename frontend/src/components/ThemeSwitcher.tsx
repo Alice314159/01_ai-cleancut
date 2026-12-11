@@ -18,7 +18,7 @@ export function ThemeSwitcher() {
     window.addEventListener('storage', sync)
     return () => { media?.removeEventListener('change', followSystem); window.removeEventListener('storage', sync) }
   }, [theme])
-  return <div className="appearance-bar"><label className="theme-switcher language-switcher">
+  return <div className="settings-preferences"><label className="theme-switcher language-switcher">
     <span>{uiText('界面语言')}</span>
     <select aria-label={uiText('界面语言')} value={locale} onChange={event => setLocale(parseLocale(event.target.value))}>
       <option value="zh">简体中文</option><option value="en">English</option>

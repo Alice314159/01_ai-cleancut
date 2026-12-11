@@ -8,6 +8,7 @@ import { EnhancePage } from './pages/EnhancePage'
 import { VoiceStudioPage } from './pages/VoiceStudioPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { SessionsPage } from './pages/SessionsPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { useRecordingSocket } from './lib/useRecordingSocket'
 import { api, type SessionDetail } from './lib/api'
 import type { AudioVersion, RoleAssignment, VoiceJob } from './types/api'
@@ -204,12 +205,12 @@ export default function App() {
         route={route}
         sessionId={sessionId}
         onNavigate={setRoute}
-        strip={route === 'review' || route === 'enhance' || route === 'record' ? <details className="technical-info"><summary>{uiText('音频版本信息')}</summary><TimebaseStrip versions={versions} roles={roles} /></details> : null}
+        strip={route === 'enhance' || route === 'record' ? <details className="technical-info"><summary>{uiText('音频版本信息')}</summary><TimebaseStrip versions={versions} roles={roles} /></details> : null}
       >
         {transition && <p className="status-banner" role="status">{uiText(transition)}</p>}
         {loadError && <div className="action-alert action-alert--error" role="alert">{uiText(loadError)}{sessionId && !session && <button className="btn" onClick={() => void refreshSession()}>{uiText('重试读取')}</button>}<button className="btn btn--link" onClick={() => setLoadError(null)}>{uiText('关闭提示')}</button></div>}
         {importTasks.length > 0 && <details className="import-queue card" open={importsActive || undefined}><summary>{uiText("导入任务 ·")}{importTasks.filter(task => task.status === 'queued' || task.status === 'processing').length}{uiText("项进行中 / 排队中")}</summary><p className="card__hint">{uiText("可以继续添加文件或编辑其他素材。为控制内存，按顺序导入分析；请保持此网页打开。")}</p>{importTasks.map(task => <div className="import-queue__row" key={task.id}><span>{task.name}</span><span>{uiLabel(({queued:'等待处理',processing:'正在导入分析',done:'导入完成 · 待剪辑',failed:'处理失败'})[task.status])}</span>{task.error && <small role="alert">{uiLabel(task.error)}</small>}{task.sessionId && <button className="btn" onClick={() => void handleSelectSession(task.sessionId!, 'review')}>{uiText("打开素材")}</button>}</div>)}</details>}
-        {sessionId && route !== 'sessions' && <nav className="session-navigation" aria-label={uiText("素材步骤导航")}><button className="btn" onClick={() => setRoute('sessions')}>{uiText("← 工作台 / 文件列表")}</button><strong>{session?.title || uiText("正在加载素材…")}</strong></nav>}
+        {sessionId && route !== 'sessions' && route !== 'settings' && route !== 'voices' && <nav className="session-navigation" aria-label={uiText("素材步骤导航")}><button className="btn" onClick={() => setRoute('sessions')}>{uiText("← 工作台 / 文件列表")}</button><strong>{session?.title || uiText("正在加载素材…")}</strong></nav>}
         {route !== 'record' && !(route === 'sessions' && recorderOpen) && (recording.captureState === 'RECORDING' || recording.captureState === 'PAUSED' || recording.saveState === 'saving' || recording.saveState === 'partial') && <div className="status-banner" role="status">
           {recording.saveState === 'partial' ? uiText("录音保存未完全确认，请返回录制页下载本地备份。") : recording.saveState === 'saving' ? uiText("正在保存录音…") : recording.captureState === 'PAUSED' ? uiText("录音已暂停") : uiText("录音仍在进行")}
           <button className="btn" onClick={() => {setRecorderOpen(true);setRoute('sessions')}}>{uiText("返回录制")}</button>
@@ -233,11 +234,12 @@ export default function App() {
           ))}
         {route === 'review' &&
           (sessionId ? (
-            <ReviewPage key={sessionId} initialStep={showResults ? 'export' : 'edit'} sessionId={sessionId} onDataChange={refreshSession} onEnhance={() => setRoute('enhance')} />
+            <ReviewPage key={sessionId} initialStep={showResults ? 'export' : 'edit'} sessionId={sessionId} onDataChange={refreshSession} onEnhance={() => setRoute('enhance')} versions={versions} roles={roles} />
           ) : (
             <NoSession onCreate={handleCreateSession} onImportAudio={handleImportAudio} importing={importing} />
           ))}
-        {route === 'voices' && (sessionId && !session ? <p role="status">{uiText('正在打开配音项目…')}</p> : <VoiceStudioPage key={sessionId ?? 'new-voice'} sessionId={session?.captureMode === 'script' ? sessionId : null} onCreate={handleCreateVoice} onClose={() => setRoute('sessions')} showResults={showResults} onEditCandidate={handleEditVoice} />)}
+        {route === 'voices' && (sessionId && !session ? <p role="status">{uiText('正在打开配音项目…')}</p> : <VoiceStudioPage key={sessionId ?? 'new-voice'} sessionId={session?.captureMode === 'script' ? sessionId : null} sessionTitle={session?.title} onCreate={handleCreateVoice} onClose={() => setRoute('sessions')} showResults={showResults} onEditCandidate={handleEditVoice} />)}
+        {route === 'settings' && <SettingsPage />}
         {route === 'sessions' && (
           <SessionsPage
             onCreateVoice={handleCreateVoice}

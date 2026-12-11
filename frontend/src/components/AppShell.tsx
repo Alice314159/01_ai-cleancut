@@ -1,9 +1,8 @@
 import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { useState, type ReactNode } from 'react'
-import { ThemeSwitcher } from './ThemeSwitcher'
 
-export type RouteKey = 'record' | 'enhance' | 'review' | 'sessions' | 'voices'
-export type MainRouteKey = 'sessions' | 'voices'
+export type RouteKey = 'record' | 'enhance' | 'review' | 'sessions' | 'voices' | 'settings'
+export type MainRouteKey = 'sessions' | 'voices' | 'settings'
 
 export const ROUTES: {
   key: MainRouteKey
@@ -43,7 +42,7 @@ export function AppShell({
     setCollapsed(next)
     try{localStorage.setItem('cleancut.sidebarCollapsed',String(next))}catch{/* Keep the preference for this visit when storage is unavailable. */}
   }
-  const activeRoute = route === 'voices' ? 'voices' : 'sessions'
+  const activeRoute = route === 'voices' ? 'voices' : route === 'settings' ? 'settings' : 'sessions'
   return (
     <div className="app-root">
       <a className="skip-link" href="#main-content">{uiText("跳转到主要内容")}</a>
@@ -76,13 +75,20 @@ export function AppShell({
             ))}
           </div>
 
-          <div className="rail__foot mono">
-            {sessionId ?? uiText("未选择会话")}
-            <br />{uiText("本机音频处理")}</div>
+          <a className="navitem rail__settings" href="#settings" aria-current={activeRoute === 'settings' ? 'page' : undefined}
+            aria-label={uiText('设置')} title={collapsed ? uiText('设置') : undefined}
+            onClick={event => { event.preventDefault(); onNavigate('settings') }}>
+            <span className="navitem__idx" aria-hidden="true">⚙</span>
+            <span className="navitem__label">{uiText('设置')}</span>
+          </a>
+
+          <div className="rail__foot" aria-label={uiText("本机音频处理")}>
+            <svg className="rail__foot-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.7 2.9 8.5 7 10 4.1-1.5 7-5.3 7-10V6l-7-3Zm0 3.1 4 1.7V11c0 3.1-1.5 5.8-4 7.1-2.5-1.3-4-4-4-7.1V7.8l4-1.7Z" /></svg>
+            <span>{uiText("本机音频处理")}</span>
+          </div>
         </nav>
 
         <main className="main" id="main-content" tabIndex={-1}>
-          <ThemeSwitcher/>
           {strip}
           <div className="main__scroll">
             <div className="mobile-brand">
@@ -107,6 +113,11 @@ export function AppShell({
             <span className="navitem__label">{uiLabel(r.label)}</span>
           </button>
         ))}
+        <a className="tabbar__settings" href="#settings" aria-current={activeRoute === 'settings' ? 'page' : undefined}
+          onClick={event => { event.preventDefault(); onNavigate('settings') }}>
+          <span className="tabbar__glyph" aria-hidden="true">⚙</span>
+          <span className="navitem__label">{uiText('设置')}</span>
+        </a>
       </nav>
     </div>
   )

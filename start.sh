@@ -13,6 +13,20 @@ RUN_DIR="$ROOT/.run"
 BACKEND_PID=''
 FRONTEND_PID=''
 WEB_MODE=0
+backend_healthy() {
+  curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8001/api/health 2>/dev/null |
+    "$PYTHON" -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "ok")' 2>/dev/null
+}
+frontend_healthy() {
+  curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:5173/ 2>/dev/null |
+    "$PYTHON" -c 'import sys; sys.exit("<title>AI CleanCut</title>" not in sys.stdin.read())' 2>/dev/null
+}
+port_pids() { lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null | sort -u || true; }
+project_process() {
+  local process_cwd
+  process_cwd="$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)"
+  [[ "$process_cwd" == "$ROOT" || "$process_cwd" == "$ROOT/"* ]]
+}
 open_browser() {
   if command -v open >/dev/null 2>&1; then open 'http://127.0.0.1:5173/' || true
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open 'http://127.0.0.1:5173/' >/dev/null 2>&1 || true
@@ -34,26 +48,85 @@ done
 [[ -x "$PYTHON" ]] || fail '缺少 backend/.venv，请按 README 创建虚拟环境并安装后端依赖。'
 [[ -d "$ROOT/frontend/node_modules/vite" ]] || fail '前端依赖未安装，请在 frontend 目录执行 npm ci。'
 "$PYTHON" -c 'import uvicorn, fastapi, sqlalchemy, numpy, multipart' || fail '后端依赖不完整，请在 backend 虚拟环境安装 requirements.txt。'
-# Reopening the web-test entry reuses a healthy CleanCut instance.
-if [[ "$WEB_MODE" == 1 ]] &&
-   curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8001/api/health 2>/dev/null | "$PYTHON" -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "ok")' 2>/dev/null; then
-  if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:5173/ 2>/dev/null | "$PYTHON" -c 'import sys; sys.exit("<title>AI CleanCut</title>" not in sys.stdin.read())'; then
-    printf '网页测试已在运行，正在打开浏览器。\n'
+backend_ok=0; frontend_ok=0
+backend_healthy && backend_ok=1
+frontend_healthy && frontend_ok=1
+if [[ "$backend_ok" == 1 && "$frontend_ok" == 1 ]]; then
+  if [[ "${1:-}" == '--check' ]]; then
+    printf '前后端服务正常运行。\n'
+  else
+    printf 'CleanCut 前后端服务正常运行，正在打开网页。\n'
     open_browser
-    exit 0
+  fi
+  exit 0
+fi
+if [[ "${1:-}" == '--check' ]]; then
+  printf '前后端状态：后端 %s，前端 %s。\n' "$([[ "$backend_ok" == 1 ]] && printf 正常 || printf 未运行)" "$([[ "$frontend_ok" == 1 ]] && printf 正常 || printf 未运行)"
+  exit 1
+fi
+
+mkdir -p "$RUN_DIR"
+backend_pids="$(port_pids 8001)"
+frontend_pids="$(port_pids 5173)"
+lock_owner=''
+if [[ -f "$RUN_DIR/launcher.lock/pid" ]]; then lock_owner="$(cat "$RUN_DIR/launcher.lock/pid")"; fi
+lock_owner_active=0
+if [[ "$lock_owner" =~ ^[0-9]+$ ]] && kill -0 "$lock_owner" 2>/dev/null; then
+  owner_command="$(ps -p "$lock_owner" -o command= 2>/dev/null || true)"
+  [[ "$owner_command" == *"$ROOT/start.sh"* ]] && lock_owner_active=1
+fi
+
+# A leftover empty lock with no listeners and no live launcher is safe to clear.
+if [[ -d "$RUN_DIR/launcher.lock" && -z "$backend_pids$frontend_pids" && "$lock_owner_active" == 0 ]]; then
+  rm -f "$RUN_DIR/launcher.lock/pid"
+  rmdir "$RUN_DIR/launcher.lock" 2>/dev/null || fail '启动锁目录不是空目录，无法自动清理。'
+  printf '已清理上次异常退出遗留的启动锁。\n'
+fi
+
+if [[ -n "$backend_pids$frontend_pids" || "$lock_owner_active" == 1 ]]; then
+  printf '检测到服务未全部正常：后端 %s，前端 %s。\n' "$([[ "$backend_ok" == 1 ]] && printf 正常 || printf 未运行)" "$([[ "$frontend_ok" == 1 ]] && printf 正常 || printf 未运行)"
+  read -r -p '是否停止本项目旧服务并重新启动？[y/N] ' restart_answer
+  [[ "$restart_answer" == [yY] || "$restart_answer" == [yY][eE][sS] ]] || fail '已取消重启；现有进程保持不变。'
+
+  for port in 8001 5173; do
+    for pid in $(port_pids "$port"); do
+      project_process "$pid" || fail "端口 $port 由非本项目进程（PID $pid）占用；为避免关闭其他程序，已停止重启。"
+    done
+  done
+  if [[ "$lock_owner_active" == 1 ]]; then
+    kill -TERM "$lock_owner" 2>/dev/null || true
+    for _ in {1..10}; do
+      [[ -d "$RUN_DIR/launcher.lock" ]] || break
+      sleep 1
+    done
+  fi
+  for port in 8001 5173; do
+    for pid in $(port_pids "$port"); do
+      kill -TERM "$pid" 2>/dev/null || true
+    done
+  done
+  for _ in {1..10}; do
+    [[ -z "$(port_pids 8001)$(port_pids 5173)" ]] && break
+    sleep 1
+  done
+  [[ -z "$(port_pids 8001)$(port_pids 5173)" ]] || fail '旧服务未能正常停止，请在旧终端按 Ctrl+C 后再启动。'
+  if [[ -d "$RUN_DIR/launcher.lock" ]]; then
+    rmdir "$RUN_DIR/launcher.lock" 2>/dev/null || fail '旧启动锁仍被占用，请稍后重试。'
   fi
 fi
+
 for port in 8001 5173; do
-  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+  pids="$(port_pids "$port")"
+  if [[ -n "$pids" ]]; then
     lsof -nP -iTCP:"$port" -sTCP:LISTEN >&2
-    fail "端口 $port 已被占用。若程序已启动，请直接打开 http://127.0.0.1:5173/；需要重启时先在原终端按 Ctrl+C。"
+    fail "端口 $port 仍被占用。"
   fi
 done
-printf '依赖与端口检查通过。\n'
-[[ "${1:-}" != '--check' ]] || exit 0
+printf '服务检查通过，准备启动。\n'
 mkdir -p "$RUN_DIR"
 # A directory lock prevents two launchers racing before the ports have been bound.
-mkdir "$RUN_DIR/launcher.lock" 2>/dev/null || fail '已有启动脚本正在运行；若之前异常退出，请确认旧服务已停止，再删除 .run/launcher.lock 空目录。'
+mkdir "$RUN_DIR/launcher.lock" 2>/dev/null || fail '启动锁仍被占用，请确认旧服务已停止后重试。'
+printf '%s\n' "$$" >"$RUN_DIR/launcher.lock/pid"
 cleanup() {
   trap - EXIT INT TERM
   for pid in "$BACKEND_PID" "$FRONTEND_PID"; do
@@ -64,6 +137,7 @@ cleanup() {
   for pid in "$BACKEND_PID" "$FRONTEND_PID"; do
     [[ -z "$pid" ]] || wait "$pid" 2>/dev/null || true
   done
+  rm -f "$RUN_DIR/launcher.lock/pid"
   rmdir "$RUN_DIR/launcher.lock" 2>/dev/null || true
   printf '\n前后端已停止。\n'
 }

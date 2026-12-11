@@ -202,7 +202,10 @@ def run(job_id):
         output = directory / (job.id + '.wav')
         assets = directory / (job.id + '_assets')
         published = False
+        stage = '初始化'
+        job_started = time.monotonic()
         try:
+            logger.info('voice generation started job_id=%s session_id=%s model=%s', job.id, job.session_id, job.model)
             _, settings, configured = model_config(job.model)
             if not configured:
                 raise ValueError('模型尚未配置，无法生成声音')
@@ -221,11 +224,13 @@ def run(job_id):
             request_path = work / 'request.json'
             request_path.write_text(json.dumps(request, ensure_ascii=False))
             raw = work / 'generated.wav'
+            stage = '本地模型推理'
             run_adapter(job.model, settings, request_path, raw, work / 'runner.log')
             check_stopped(work)
             long_form = job.options.get('long_form', False)
             if raw.stat().st_size > (300 if long_form else 60) * 1024 * 1024:
                 raise ValueError('生成音频超过大小上限，请缩短文字后重试')
+            stage = '合并并校验完整音频'
             rendered = rendering.write_render(raw, output, [])
             segments = json.loads((work / 'segments.json').read_text())
             if [segment['index'] for segment in segments] != [index for index, part in enumerate(parts) if 'text' in part]:
@@ -233,10 +238,21 @@ def run(job_id):
             duration = round(rendered.sample_count * 1000 / rendered.sample_rate)
             if not 0 < duration <= (1800000 if long_form else 300000):
                 raise ValueError('生成音频超过时长上限，请缩短文字后重试')
+            if len(segments) != sum('text' in part for part in parts):
+                raise ValueError(f'逐句音频数量不完整：需要 {sum("text" in part for part in parts)} 段，实际 {len(segments)} 段')
+            quality_warnings = [
+                {'index': segment['index'], 'warnings': segment.get('audioQuality', {}).get('warnings', []),
+                 'peak': segment.get('audioQuality', {}).get('peak'),
+                 'rms': segment.get('audioQuality', {}).get('rms'),
+                 'clippingRatio': segment.get('audioQuality', {}).get('clippingRatio'),
+                 'dcOffset': segment.get('audioQuality', {}).get('dcOffset')}
+                for segment in segments if segment.get('audioQuality', {}).get('warnings')
+            ]
             db.rollback()
             db.execute(text('BEGIN IMMEDIATE'))
             job = db.get(VoiceGenerationJob, job_id)
             check_stopped(work)
+            stage = '逐段音频校验'
             for segment in segments:
                 index = segment['index']
                 if not 0 <= index < len(parts) or parts[index].get('text') != segment['text']:
@@ -252,7 +268,9 @@ def run(job_id):
                 db.add(line_version)
                 db.flush()
                 segment['audioVersionId'] = line_version.id
-            job.options = {**job.options, 'parts': parts, 'segments': segments}
+            job.options = {**job.options, 'parts': parts, 'segments': segments,
+                           'audio_quality': {'status': 'WARNINGS' if quality_warnings else 'PASSED',
+                                             'checkedSegments': len(segments), 'warnings': quality_warnings}}
             version = AudioVersion(session_id=job.session_id, version_type='voice' if long_form else 'retake', label='文稿配音' if long_form else 'AI 配音候选',
                                    duration_ms=duration, sample_count=rendered.sample_count,
                                    sample_rate=rendered.sample_rate, filename=output.name,
@@ -271,6 +289,25 @@ def run(job_id):
             db.commit()
             published = True
         except Exception as exc:
+            progress = {}
+            try:
+                progress = json.loads((work / 'progress.json').read_text())
+            except (OSError, ValueError, TypeError):
+                pass
+            elapsed = round(time.monotonic() - job_started, 2)
+            logger.exception('voice generation failed job_id=%s session_id=%s model=%s stage=%s elapsed_seconds=%s progress=%s/%s',
+                             job_id, job.session_id if job else '', job.model if job else '', stage,
+                             elapsed, progress.get('completed', 0), progress.get('total', 0))
+            try:
+                (work / 'failure.json').write_text(json.dumps({
+                    'job_id': job_id, 'model': job.model if job else None, 'stage': stage,
+                    'error_type': type(exc).__name__, 'error': str(exc),
+                    'completed': progress.get('completed', 0), 'total': progress.get('total', 0),
+                    'phase': progress.get('phase'), 'elapsed_seconds': elapsed,
+                    'logged_at_ns': time.time_ns(),
+                }, ensure_ascii=False, indent=2))
+            except OSError:
+                logger.exception('could not save voice failure report job_id=%s', job_id)
             db.rollback()
             job = db.get(VoiceGenerationJob, job_id)
             if job:
@@ -279,7 +316,8 @@ def run(job_id):
                 session = db.get(RecordingSession, job.session_id)
                 if session and session.capture_mode == 'script':
                     session.processing_status = 'FAILED'
-                job.error_message = str(exc)[:400] if isinstance(exc, ValueError) else '声音生成失败，请检查运行环境后重试'
+                detail = str(exc) if isinstance(exc, (ValueError, RuntimeError, OSError)) else f'{type(exc).__name__}: {exc}'
+                job.error_message = f'{detail[:260]}（阶段：{stage}；已运行 {elapsed:g} 秒；详细日志可展开查看）'
                 db.commit()
         finally:
             if published:

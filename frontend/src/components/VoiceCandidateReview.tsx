@@ -30,11 +30,11 @@ function HighlightedText({text,line}:{text:string;line?:CheckLine}) {
 }
 
 export function UnifiedSentenceReview({job,lines,disabled=false,models=[],onRegenerate,onEditLine}: {
-  job:Pick<VoiceJob,'id'|'sessionId'|'verification'> & {options?:{ignored_review_indexes?:number[]}};lines:ReviewLine[];disabled?:boolean;models?:VoiceModel[];
+  job:Pick<VoiceJob,'id'|'sessionId'|'verification'> & {options?:{ignored_review_indexes?:number[];regenerated_index?:number}};lines:ReviewLine[];disabled?:boolean;models?:VoiceModel[];
   onRegenerate?:(index:number,text:string,style?:string,speed?:number)=>Promise<void>;onEditLine?:(index:number)=>void
 }) {
   useLocale()
-  const [filter,setFilter]=useState<ReviewFilter>(job.verification?.segments?.length?'problems':'all')
+  const [filter,setFilter]=useState<ReviewFilter>(job.options?.regenerated_index!=null?'all':job.verification?.segments?.length?'problems':'all')
   const [expanded,setExpanded]=useState<number|null>(null)
   const [ignoredOverride,setIgnoredOverride]=useState<number[]|null>(null)
   const [ignoring,setIgnoring]=useState(false)
@@ -53,6 +53,15 @@ export function UnifiedSentenceReview({job,lines,disabled=false,models=[],onRege
   const failedCount=report?.segments?.filter(line=>line.errorCode).length??0
   const visible=lines.filter(line=>matchesReviewFilter(filter,checks.get(line.index),ignored.includes(line.index)))
   const checking=checkingRequest||report?.status==='QUEUED'||report?.status==='RUNNING'
+  const issueCount=report?.issueCount??report?.segments?.reduce((sum,line)=>sum+line.issueCount,0)??0
+  const checkedCount=report?.segments?.length??report?.total??0
+  const reviewStatus=checking?uiText('核对进度 {0}/{1}',[report?.completed??0,report?.total??lines.length])
+    :report?.resultsFromPreviousCheck?uiText('显示上次核对结果')
+    :report?.status==='COMPLETED'?issueCount?uiText('已核对 {0} 句 · {1} 处差异',[checkedCount,issueCount]):uiText('核对通过 · {0} 句',[checkedCount])
+    :report?.status==='PARTIAL'?uiText('核对未全部完成')
+    :report?.status==='FAILED'?uiText('核对失败')
+    :report?.status==='UNAVAILABLE'?uiText('自动核对暂不可用')
+    :uiText('尚未自动核对')
   const regenerate=async(line:ReviewLine,edited:boolean)=>{
     if(!onRegenerate||disabled||lock.current)return
     lock.current=true;setBusy(true);setError('')
@@ -76,23 +85,23 @@ export function UnifiedSentenceReview({job,lines,disabled=false,models=[],onRege
   }}>
     <div className="review-toolbar">
       <strong>{uiText('逐句试听与核对')}</strong>
-      <select className="review-filter" aria-label={uiText('筛选核对句子')} value={filter} onChange={e=>setFilter(e.target.value as ReviewFilter)}>
-        {(['problems','priority','wording','unchecked','ignored','all'] as ReviewFilter[]).map(key=><option value={key} key={key}>{uiText(({problems:'待处理',priority:'漏字／多读／重复',wording:'文字差异',unchecked:'未核对／核对失败',ignored:'已忽略',all:'全部句子'})[key])} ({lines.filter(line=>matchesReviewFilter(key,checks.get(line.index),ignored.includes(line.index))).length})</option>)}
-      </select>
-      <button type="button" className="btn" disabled={checking} onClick={async()=>{
+      <span className={`unified-review-status${checking?' is-running':''}${failedCount?' has-failures':''}`} role="status">{reviewStatus}{failedCount?uiText(' · {0} 句未完成核对',[failedCount]):''}</span>
+      {lines.length>1&&<select className="review-filter" aria-label={uiText('筛选核对句子')} value={filter} onChange={e=>setFilter(e.target.value as ReviewFilter)}>
+        {(['problems','priority','wording','unchecked','ignored','all'] as ReviewFilter[]).map(key=><option value={key} key={key}>{uiText(({problems:'有差异',priority:'漏字／多读／重复',wording:'文字差异',unchecked:'未核对／核对失败',ignored:'已忽略',all:'全部句子'})[key])} ({lines.filter(line=>matchesReviewFilter(key,checks.get(line.index),ignored.includes(line.index))).length})</option>)}
+      </select>}
+      <details className="review-help"><summary aria-label={uiText('试听快捷键与核对说明')} title={uiText('试听快捷键与核对说明')}>ⓘ</summary><div className="review-help__content">{report?.message&&<p>{uiLabel(report.message)}</p>}{report?.resultsFromPreviousCheck&&<p>{uiText('以下是上次核对结果，不代表本次核对已完成。')}</p>}<p>{uiText('聚焦句子后，空格播放或暂停，上下键切换句子。')}</p><p>{uiText('漏字、多读和重复优先试听；文字差异不等于读音错误。')}</p><p>{uiText('忽略仅隐藏待处理提示，不删除音频或改变转写结果。')}</p><p>{uiLabel(report?.disclaimer??'自动核对用于定位疑似文字差异，不能代替试听。')}</p></div></details>
+      <button type="button" className="iconbtn review-recheck-button" aria-label={uiText(checking?'核对中…':report?'重新核对':'开始核对')} title={uiText(checking?'核对中…':report?'重新核对':'开始核对')} disabled={checking} onClick={async()=>{
         setCheckingRequest(true);setError('')
         try{const updated=await api.verifyVoice(job.sessionId,job.id);setSubmitted(updated.verification??null)}catch(e){setError(e instanceof Error?e.message:'核对提交失败')}finally{setCheckingRequest(false)}
-      }}>{uiText(checking?'核对中…':report?'重新核对':'开始核对')}</button>
+      }}>↻</button>
     </div>
-    <p className="card__hint" role="status">{uiLabel(report?.message??'此候选尚未自动核对。')}{checking&&report?.total?` ${report.completed??0}/${report.total}`:''}{failedCount?uiText(' · {0} 句未完成核对',[failedCount]):''}</p>
-    {report?.resultsFromPreviousCheck&&<p className="card__hint">{uiText('以下是上次核对结果，不代表本次核对已完成。')}</p>}
-    <details className="review-help"><summary>{uiText('试听快捷键与核对说明')}</summary><p>{uiText('聚焦句子后，空格播放或暂停，上下键切换句子。')}</p><p>{uiText('漏字、多读和重复优先试听；文字差异不等于读音错误。')}</p><p>{uiText('忽略仅隐藏待处理提示，不删除音频或改变转写结果。')}</p><p>{uiLabel(report?.disclaimer??'自动核对用于定位疑似文字差异，不能代替试听。')}</p></details>
+    {report?.status==='COMPLETED'&&issueCount>0&&<p className="voice-review-guidance" role="note">{uiText('差异仅用于定位试听，不要求全部处理；不会阻止导入剪辑或下载 WAV。')}</p>}
     {error&&<p role="alert">{uiLabel(error)}</p>}
     {!visible.length&&<p>{uiText('当前筛选下没有句子。')}<button type="button" className="btn btn--link" onClick={()=>setFilter('all')}>{uiText('查看全部句子')}</button></p>}
     {submittedLine!==null&&<p role="status">{uiText('第 {0} 句已提交重生成；完成后自动合并为新的整段候选，其余句子复用。',[lines.findIndex(line=>line.index===submittedLine)+1])}</p>}
     {visible.map(line=>{
       const ordinal=lines.findIndex(item=>item.index===line.index),check=checks.get(line.index),value=edits[line.index]??line,model=models.find(item=>item.id===line.model)
-      return <VoiceSentencePreview key={line.index} sessionId={job.sessionId} line={line} ordinal={ordinal} role={line.role} problem={problem(line)} expanded={expanded===line.index||editing===line.index} missingAudio={check?.errorCode==='AUDIO_MISSING'}
+      return <VoiceSentencePreview key={line.index} sessionId={job.sessionId} line={line} ordinal={ordinal} role={line.role} problem={problem(line)} candidateChange={job.options?.regenerated_index===line.index} expanded={expanded===line.index||editing===line.index} missingAudio={check?.errorCode==='AUDIO_MISSING'}
         textContent={<HighlightedText text={line.text} line={!ignored.includes(line.index)&&(expanded===line.index||reviewCategory(check)==='priority')?check:undefined}/>}
         status={<button type="button" className="sentence-status" data-priority={ignored.includes(line.index)?'ignored':reviewCategory(check)} aria-expanded={expanded===line.index} onClick={()=>setExpanded(expanded===line.index?null:line.index)}>{uiText(ignored.includes(line.index)?'已忽略':!check?'未核对':check.errorCode?'未完成核对':check.matches?'核对通过':'{0} 处差异',[check?.issueCount??0])}</button>}
         actions={onRegenerate&&<div className="sentence-actions"><button type="button" className="btn" disabled={disabled||busy} onClick={()=>void regenerate(line,false)}>{uiText('重生成此句')}</button>
@@ -121,11 +130,11 @@ export function UnifiedSentenceReview({job,lines,disabled=false,models=[],onRege
 export function VoiceVerificationPanel({job,onEditLine}:{job:Pick<VoiceJob,'id'|'sessionId'|'verification'>;onEditLine?:(index:number)=>void}) {
   return <UnifiedSentenceReview job={job} lines={job.verification?.segments?.map(line=>({...line,text:line.expected}))??[]} onEditLine={onEditLine}/>
 }
-export function VoiceCandidateReview({job,disabled,onNewJob}:{job:VoiceJob;parent?:VoiceJob;disabled:boolean;onNewJob:(job:VoiceJob)=>void}) {
+export function VoiceCandidateReview({job,disabled,onNewJob,showReferenceDetails=true}:{job:VoiceJob;parent?:VoiceJob;disabled:boolean;onNewJob:(job:VoiceJob)=>void;showReferenceDetails?:boolean}) {
   useLocale()
-  return <>
-    {job.referenceCheck&&<details className="voice-reference-details"><summary>{uiText('参考声音检查')}</summary><ReferenceQualityPanel quality={job.referenceCheck}/></details>}
+  return <div className="voice-candidate-review">
+    {showReferenceDetails&&job.referenceCheck&&<details className="voice-reference-details"><summary>{uiText('参考声音检查')}</summary><ReferenceQualityPanel quality={job.referenceCheck}/></details>}
     {!job.options.segments?.length&&<p className="card__hint">{uiText('旧候选未保存逐句音频；重新完整生成一次后即可使用单句重生成。')}</p>}
     <UnifiedSentenceReview job={job} lines={job.options.segments??[]} disabled={disabled} onRegenerate={job.options.segments?.length?async(index,text)=>{onNewJob(await api.regenerateVoice(job.sessionId,job.id,index,text))}:undefined}/>
-  </>
+  </div>
 }

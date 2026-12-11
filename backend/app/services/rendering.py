@@ -75,8 +75,10 @@ def accepted_cuts(decisions: list[dict], duration_ms: int) -> list[tuple[int, in
     for decision in decisions:
         if decision["hard_protected"] or decision["action"] == "KEEP_PROTECTED":
             continue
+        # Pending suggestions are deliberately excluded from the render. Users can
+        # render the currently accepted edits while leaving review suggestions open.
         if decision["accepted"] is None:
-            raise RenderConflict("还有待定决策，请先接受或拒绝后再渲染")
+            continue
         if not decision["accepted"]:
             continue
         if decision["action"] == "REPLACE_AUDIO":

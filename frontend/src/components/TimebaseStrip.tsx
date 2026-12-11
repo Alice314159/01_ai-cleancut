@@ -35,7 +35,7 @@ export function TimebaseStrip({
     <div className="timebase" role="status" aria-label={uiText("音频版本角色")}>
       <div className="timebase__slot">
         <span className="timebase__key">{uiText("时间基准")}</span>
-        <span className="timebase__val">{tbVersion?.versionType ?? '—'}</span>
+        <span className="timebase__val timebase__val--base">{tbVersion?.versionType ?? '—'}</span>
         <span className="timebase__lock" title={uiText("冻结后不可变更")}>
           ▮
         </span>
@@ -45,7 +45,7 @@ export function TimebaseStrip({
 
       <div className="timebase__slot">
         <span className="timebase__key">{uiText("试听 / 渲染")}</span>
-        <span className="timebase__val" title={rdVersion?.id}>{rdVersion?.versionType ?? '—'}</span>
+        <span className={`timebase__val timebase__val--render${render?.upgradedFrom?' is-updated':''}`} title={rdVersion?.id}>{rdVersion?.versionType ?? '—'}</span>
         {render?.upgradedFrom && (
           <span className="timebase__up" title={uiText("音频源已更新；之前生成的成片需要重新生成才能反映新版本")}>{uiText("↑ 源已更新")}</span>
         )}
