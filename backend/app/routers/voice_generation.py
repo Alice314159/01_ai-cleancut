@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import AudioVersion, RecordingSession, VoiceGenerationJob
 from app.schemas.decision import EditDecisionOut
-from app.schemas.voice_generation import ApplyVoiceIn, VoiceJobOut, VoiceOptions, ScriptPlanIn, RegenerateVoiceLineIn
+from app.schemas.voice_generation import ApplyVoiceIn, VoiceJobOut, VoiceOptions, ScriptPlanIn, RegenerateVoiceLineIn, RetryVoiceSegmentIn
 from app.services import rendering, retakes, storage, voice_generation, speech_script, voice_verification, reference_quality
 
 router = APIRouter(prefix='/api', tags=['voice-generation'])
@@ -55,13 +55,36 @@ def list_jobs(session_id: str, db: Session = Depends(get_db)):
     return [job_out(db, job) for job in db.query(VoiceGenerationJob).filter_by(session_id=session_id).order_by(VoiceGenerationJob.created_at_ns.desc()).all() if job.options.get('kind') != 'dialogue']
 
 
+@router.get('/sessions/{session_id}/voice-jobs/{job_id}/diagnostics')
+def voice_job_diagnostics(session_id: str, job_id: str, db: Session = Depends(get_db)):
+    job = owned_job(db, session_id, job_id)
+    work = Path(storage.session_dir(session_id)) / ('.' + job.id)
+    failure = {}
+    try:
+        failure = json.loads((work / 'failure.json').read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        with (work / 'runner.log').open('rb') as log_file:
+            log_file.seek(0, 2)
+            log_file.seek(max(0, log_file.tell() - 65536))
+            lines = log_file.read().decode('utf-8', errors='replace').splitlines()[-100:]
+    except OSError:
+        lines = []
+    return {'failure': failure, 'runnerLog': '\n'.join(lines)}
+
+
 @router.post('/sessions/{session_id}/voice-jobs', response_model=VoiceJobOut, status_code=202)
 def start_job(session_id: str, background_tasks: BackgroundTasks, options: str = Form(...),
               file: UploadFile | None = File(None), db: Session = Depends(get_db)):
     try:
         parsed = VoiceOptions.model_validate_json(options)
         _, _, configured = voice_generation.validate_options(parsed)
-        parts = speech_script.sentence_plan(parsed.text, parsed.paragraph_pause_ms)
+        target_size = parsed.segment_target if parsed.long_form and parsed.model == 'qwen3-tts-base' else None
+        parts = ([part.model_dump(exclude_none=True) for part in parsed.segment_plan]
+                 if parsed.segment_plan is not None else
+                 speech_script.sentence_plan(parsed.text, parsed.paragraph_pause_ms, target_size))
+        speech_script.validate_parts(parsed.text, parts, target_size)
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     if not configured:
@@ -154,11 +177,28 @@ def apply_job(session_id: str, job_id: str, body: ApplyVoiceIn, db: Session = De
 @router.post('/voice-script/plan')
 def plan_script(body: ScriptPlanIn):
     try:
-        parts = speech_script.sentence_plan(body.text, body.paragraph_pause_ms)
+        target_size = body.segment_target if body.model == 'qwen3-tts-base' else None
+        parts = speech_script.sentence_plan(body.text, body.paragraph_pause_ms, target_size)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return dict(parts=parts, totalSegments=sum(bool(part.get('text')) for part in parts),
                 pauseMs=sum(part.get('pause_ms', 0) for part in parts))
+
+
+def replace_part_text(source_text, parts, target_index, replacement):
+    searchable = speech_script.MARKER.sub(lambda match: '\0' * len(match.group()), source_text)
+    cursor = 0
+    for index, part in enumerate(parts):
+        if 'text' not in part:
+            continue
+        start = searchable.find(part['text'], cursor)
+        if start < 0:
+            raise ValueError('文稿与分段预览不匹配，请重新生成预览')
+        end = start + len(part['text'])
+        cursor = end
+        if index == target_index:
+            return source_text[:start] + replacement + source_text[end:]
+    raise ValueError('语句片段不存在')
 
 
 @router.post('/sessions/{session_id}/voice-jobs/{job_id}/verify', response_model=VoiceJobOut, status_code=202)
@@ -338,6 +378,50 @@ def resume_job(session_id: str, job_id: str, background_tasks: BackgroundTasks, 
     db.commit()
     background_tasks.add_task(dialogue.run if job.options.get('kind') == 'dialogue' else voice_generation.run, job.id)
     return task_out(db, job)
+
+
+@router.post('/sessions/{session_id}/voice-jobs/{job_id}/retry-segment', response_model=VoiceJobOut, status_code=202)
+def retry_failed_segment(session_id: str, job_id: str, body: RetryVoiceSegmentIn,
+                         background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    from app.services import voice_checkpoints as checkpoints
+    db.rollback()
+    db.execute(text('BEGIN IMMEDIATE'))
+    job = owned_job(db, session_id, job_id)
+    if job.status not in ('FAILED', 'CANCELLED'):
+        raise HTTPException(409, '仅能修改并重试失败或已停止的任务')
+    if not job.options.get('long_form') or job.model != 'qwen3-tts-base':
+        raise HTTPException(409, '单段缩短重试目前适用于 Qwen3-TTS Base 长文稿')
+    if db.query(VoiceGenerationJob.id).filter_by(session_id=session_id).filter(VoiceGenerationJob.status.in_(voice_generation.ACTIVE)).first():
+        raise HTTPException(409, '此会话已有声音生成任务，请等待完成')
+    parts = deepcopy(job.options.get('parts') or [])
+    if body.index >= len(parts) or 'text' not in parts[body.index]:
+        raise HTTPException(422, '语句片段不存在')
+    work, assets = checkpoints.paths(job)
+    reference = work / 'reference.wav'
+    if not reference.is_file() and (assets / 'reference.wav').is_file():
+        work.mkdir(exist_ok=True)
+        shutil.copy2(assets / 'reference.wav', reference)
+    if not reference.is_file():
+        raise HTTPException(409, '参考声音缺失，请返回准备页重新选择声音')
+    try:
+        full_text = replace_part_text(job.options['text'], parts, body.index, body.text)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    parts[body.index]['text'] = body.text
+    job.options = {**job.options, 'text': full_text, 'parts': parts}
+    # Keep all successful sentence checkpoints, but regenerate this edited sentence.
+    (assets / f'{body.index}.wav').unlink(missing_ok=True)
+    (work / 'stop').unlink(missing_ok=True)
+    job.status = 'QUEUED'
+    job.error_message = None
+    job.started_at_ns = None
+    job.finished_at_ns = None
+    session = db.get(RecordingSession, session_id)
+    if session and session.capture_mode == 'script':
+        session.processing_status = 'QUEUED'
+    db.commit()
+    background_tasks.add_task(voice_generation.run, job.id)
+    return job_out(db, job)
 
 
 class CandidateMetadata(BaseModel):

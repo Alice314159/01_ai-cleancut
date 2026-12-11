@@ -1,21 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { db, dur, pct, tc, toDbfs } from './format'
+import { db, dur, parseTc, pct, tc, toDbfs } from './format'
 
 describe('tc', () => {
-  it('formats zero as mm:ss.mmm', () => {
-    expect(tc(0)).toBe('00:00.000')
+  it('formats zero as hh:mm:ss.mmm', () => {
+    expect(tc(0)).toBe('00:00:00.000')
   })
 
   it('pads minutes, seconds and milliseconds', () => {
-    expect(tc(65432)).toBe('01:05.432')
+    expect(tc(65432)).toBe('00:01:05.432')
   })
 
   it('prefixes a sign for negative offsets without dropping the leading zero', () => {
-    expect(tc(-1500)).toBe('-00:01.500')
+    expect(tc(-1500)).toBe('-00:00:01.500')
   })
 
   it('rounds sub-millisecond input the same way the cut boundaries are rounded', () => {
-    expect(tc(999.6)).toBe('00:01.000')
+    expect(tc(999.6)).toBe('00:00:01.000')
+  })
+})
+
+describe('parseTc', () => {
+  it('parses the displayed hour-minute-second-millisecond structure', () => {
+    expect(parseTc('01:02:03.456')).toBe(3723456)
+  })
+
+  it('rejects decimal seconds and malformed timecodes', () => {
+    expect(parseTc('12.5')).toBeNaN()
+    expect(parseTc('00:60:00.000')).toBeNaN()
   })
 })
 

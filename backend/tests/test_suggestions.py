@@ -23,7 +23,10 @@ def test_conservative_rules(texts, count):
 
 def test_invalid_and_distant_timings():
     tokens = words('a', 'a')
+    # Repeats up to 2 s apart are still adjacent; beyond that they are separate phrases.
     tokens[1].start_ms, tokens[1].end_ms = 2000, 2200
+    assert list(suggestions.candidates(tokens, 3000))
+    tokens[1].start_ms, tokens[1].end_ms = 2300, 2500
     assert not list(suggestions.candidates(tokens, 3000))
     tokens[1].end_ms = None
     assert not list(suggestions.candidates(tokens, 3000))

@@ -271,7 +271,10 @@ export interface VoiceOptions {
   ignored_review_indexes?:number[]; candidate_name?:string; candidate_final?:boolean
   segments?: VoiceSegment[]; parent_job_id?: string; regenerated_index?: number
   voice_profile_id?: string | null
-  long_form?: boolean; paragraph_pause_ms?: number
+  long_form?: boolean; paragraph_pause_ms?: number; segment_target?: 35 | 65 | 95
+  parts?: ({text:string}|{pause_ms:number})[]
+  segment_plan?: ({text:string}|{pause_ms:number})[]
+  audio_quality?: {status:string;checkedSegments:number;warnings:{index:number;warnings:string[];peak?:number;rms?:number;clippingRatio?:number;dcOffset?:number}[]}
   model: string; text: string; reference_text: string; language: 'auto' | 'zh' | 'en'; style: string; speed: number; emotion_strength: number
 }
 export interface VoiceJob {

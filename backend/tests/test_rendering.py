@@ -129,8 +129,15 @@ def test_rerender_uses_uncut_source_and_keeps_old_output(client, recording, isol
     assert len(read_output(client, session_id, first)) == RATE * 2.5
 
 
+def test_pending_suggestions_are_left_out_of_the_render(client, recording, isolated_backend):
+    session_id, _, _, _ = recording
+    add_decision(isolated_backend, session_id, 100, 500, accepted=None)
+    response = client.post(f'/api/sessions/{session_id}/render')
+    assert response.status_code == 201
+    assert response.json()['removedDurationMs'] == 0
+
+
 @pytest.mark.parametrize('kwargs,status', [
-    ({'accepted': None}, 409),
     ({'action': 'COMPRESS_SILENCE'}, 422),
 ])
 def test_unresolved_or_unsupported_edits_do_not_publish(client, recording, isolated_backend, kwargs, status):

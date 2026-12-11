@@ -153,9 +153,9 @@ export const api = {
   dialogueExportUrl(sessionId: string, jobId: string, format: 'srt' | 'zip') {
     return `${API_BASE}/api/sessions/${sessionId}/dialogue-jobs/${jobId}/export?format=${format}`
   },
-  planVoiceScript(text: string, paragraphPauseMs: number) {
-    return request<{ parts: { text?: string; pause_ms?: number }[]; totalSegments: number; pauseMs: number }>('/api/voice-script/plan', {
-      method: 'POST', body: JSON.stringify({ text, paragraphPauseMs }),
+  planVoiceScript(text: string, paragraphPauseMs: number, model = 'qwen3-tts-base', segmentTarget: 35 | 65 | 95 = 65) {
+    return request<{ parts: ({ text: string } | { pause_ms: number })[]; totalSegments: number; pauseMs: number }>('/api/voice-script/plan', {
+      method: 'POST', body: JSON.stringify({ text, paragraphPauseMs, model, segmentTarget }),
     })
   },
   async voiceAudio(sessionId: string, versionId: string) {
@@ -176,6 +176,11 @@ export const api = {
   controlVoiceJob(sessionId: string, jobId: string, action: 'stop' | 'resume') {
     return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/${action}`, {method:'POST'})
   },
+  retryVoiceSegment(sessionId: string, jobId: string, index: number, text: string) {
+    return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/retry-segment`, {
+      method: 'POST', body: JSON.stringify({ index, text }),
+    })
+  },
   voiceSentenceUrl(sessionId: string, jobId: string, index: number) {
     return `${API_BASE}/api/sessions/${sessionId}/voice-jobs/${jobId}/sentences/${index}/audio`
   },
@@ -183,6 +188,9 @@ export const api = {
     return `${API_BASE}/api/sessions/${sessionId}/voice-jobs/${jobId}/sentences/${index}/audio?${new URLSearchParams({ download: 'true', name })}`
   },
   voiceJobs(sessionId: string) { return request<VoiceJob[]>(`/api/sessions/${sessionId}/voice-jobs`) },
+  voiceDiagnostics(sessionId:string,jobId:string) {
+    return request<{failure:Record<string,unknown>;runnerLog:string}>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/diagnostics`)
+  },
   verifyVoice(sessionId: string, jobId: string) {
     return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/verify`, { method: 'POST' })
   },

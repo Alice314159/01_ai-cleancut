@@ -2,9 +2,59 @@
 import json
 import time
 import os
+import logging
+import math
+from array import array
 from pathlib import Path
 import sys
 from contextlib import nullcontext
+
+
+logger = logging.getLogger('cleancut.tts')
+
+
+def log_event(event, **fields):
+    logger.info(json.dumps({'event': event, 'time': time.time(), **fields}, ensure_ascii=False))
+
+
+def inspect_pcm16(path):
+    """Check decoded PCM integrity and collect conservative clipping/silence indicators."""
+    import wave
+    with wave.open(str(path), 'rb') as audio:
+        channels, rate, frames = audio.getnchannels(), audio.getframerate(), audio.getnframes()
+        width = audio.getsampwidth()
+        if frames <= 0 or rate <= 0 or channels not in (1, 2) or width != 2:
+            raise ValueError('模型输出必须是非空、单声道或双声道 PCM16 音频')
+        count = peak = clipped = total = 0
+        square_sum = 0
+        while raw := audio.readframes(65536):
+            samples = array('h')
+            samples.frombytes(raw[:len(raw) - len(raw) % 2])
+            if not samples:
+                continue
+            count += len(samples)
+            block_peak = max(abs(value) for value in samples)
+            peak = max(peak, block_peak)
+            clipped += sum(abs(value) >= 32760 for value in samples)
+            total += sum(samples)
+            square_sum += sum(value * value for value in samples)
+        if not count:
+            raise ValueError('模型输出没有有效 PCM 音频帧')
+        if count != frames * channels:
+            raise ValueError(f'PCM 音频帧数不完整：期望 {frames * channels} 个采样，实际 {count} 个')
+        rms = math.sqrt(square_sum / count)
+        clipping_ratio = clipped / count
+        dc = abs(total / count)
+        if peak < 100 or rms < 30:
+            raise ValueError('模型输出接近静音，未保存此片段')
+        return {
+            'sampleRate': rate, 'channels': channels, 'frames': frames,
+            'durationMs': round(frames * 1000 / rate), 'peak': peak,
+            'rms': round(rms, 2), 'clippingRatio': round(clipping_ratio, 6),
+            'dcOffset': round(dc, 2),
+            'warnings': (['possible_clipping'] if clipping_ratio > 0.001 else []) +
+                        (['dc_offset'] if dc > max(500, peak * 0.08) else []),
+        }
 
 
 def start_lifetime_guard(request):
@@ -114,7 +164,9 @@ def generate_script(request, output):
     import tempfile
     parts = request.get('parts') or [{'text': request['text']}]
     report_progress(output,phase='loading_model',completed=0)
+    log_event('model_loading', model=request.get('model'), segment_count=sum(bool(part.get('text')) for part in parts))
     speak = load_engine(request)
+    log_event('model_ready', model=request.get('model'))
     generation_start=time.monotonic()
     completed_chars=0
     total_chars=sum(len(part.get('text','')) for part in parts)
@@ -138,13 +190,15 @@ def generate_script(request, output):
                     continue
                 segment = Path(folder) / f'{index}.wav'
                 report(current_text=part['text'][:120])
+                segment_started = time.monotonic()
+                log_event('segment_started', index=index, completed=completed, total=total,
+                          characters=len(part['text']))
                 if not retained or not segment.is_file():
                     temporary = segment.with_suffix('.pending.wav')
                     speak(part['text'], str(temporary))
-                    with wave.open(str(temporary), 'rb') as check:
-                        if check.getnframes() <= 0 or check.getsampwidth() != 2:
-                            raise ValueError('模型生成的片段为空或格式错误')
+                    inspect_pcm16(temporary)
                     temporary.replace(segment)
+                quality = inspect_pcm16(segment)
                 with wave.open(str(segment), 'rb') as audio:
                     if rate is None:
                         rate, channels, width = audio.getframerate(), audio.getnchannels(), audio.getsampwidth()
@@ -170,7 +224,13 @@ def generate_script(request, output):
                             raise ValueError('生成音频超过时长限制')
                     manifest.append(dict(index=index, text=part['text'], startFrame=start_frame, endFrame=count,
                                          sampleRate=rate, startMs=round(start_frame * 1000 / rate),
-                                         endMs=round(count * 1000 / rate), durationMs=round((count-start_frame)*1000/rate)))
+                                         endMs=round(count * 1000 / rate), durationMs=round((count-start_frame)*1000/rate),
+                                         audioQuality=quality))
+                log_event('segment_completed', index=index, duration_ms=quality['durationMs'],
+                          inference_seconds=round(time.monotonic() - segment_started, 3),
+                          sample_rate=quality['sampleRate'], channels=quality['channels'],
+                          peak=quality['peak'], rms=quality['rms'],
+                          clipping_ratio=quality['clippingRatio'], warnings=quality['warnings'])
                 if not retained:
                     segment.unlink()
                 completed += 1
@@ -185,6 +245,7 @@ def generate_script(request, output):
                 silence -= block
         if retained:
             (Path(output).parent / 'segments.json').write_text(json.dumps(manifest, ensure_ascii=False))
+    log_event('script_completed', completed=completed, total=total, output_bytes=Path(output).stat().st_size)
 
 
 
@@ -213,6 +274,11 @@ def generate_utterances(request, output):
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     request = json.loads(Path(sys.argv[1]).read_text())
     start_lifetime_guard(request)
-    (generate_utterances if request.get('utterances') else generate_script)(request, sys.argv[2])
+    try:
+        (generate_utterances if request.get('utterances') else generate_script)(request, sys.argv[2])
+    except BaseException:
+        logger.exception('tts_runner_failed model=%s', request.get('model'))
+        raise

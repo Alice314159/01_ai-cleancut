@@ -8,17 +8,22 @@ from app.services.transcription import ACTIVE_STATUSES, source_for_session
 
 
 def candidates(tokens, duration_ms):
+    """Detect adjacent repeated transcript spans (from a repeated word through a full sentence).
+
+    These are review suggestions only. Matching is literal after punctuation/Unicode
+    normalization; semantic paraphrases must not be deleted automatically.
+    """
     normalized = [''.join(c for c in unicodedata.normalize('NFKC', t.text).casefold() if c.isalnum()) for t in tokens]
 
     def valid(start, end):
         group = tokens[start:end]
         return bool(group) and all(t.end_ms is not None and 0 <= t.start_ms < t.end_ms <= duration_ms for t in group) and all(
-            0 <= b.start_ms - a.end_ms <= 1000 for a, b in zip(group, group[1:])) and group[-1].end_ms - group[0].start_ms <= 8000
+            0 <= b.start_ms - a.end_ms <= 2000 for a, b in zip(group, group[1:])) and group[-1].end_ms - group[0].start_ms <= 30000
 
     i = 0
     while i < len(tokens):
         best = None
-        for size in range(1, min(12, (len(tokens) - i) // 2) + 1):
+        for size in range(1, min(40, (len(tokens) - i) // 2) + 1):
             unit = normalized[i:i + size]
             if not all(unit):
                 continue
@@ -33,7 +38,7 @@ def candidates(tokens, duration_ms):
             reference = tokens[i + removed]
             yield dict(start_ms=tokens[i].start_ms, end_ms=tokens[i + removed - 1].end_ms,
                        action='DELETE_REPETITION', text=''.join(t.text for t in tokens[i:i + removed]),
-                       reason=f'相邻文字重复，建议保留最后一次（{reference.start_ms / 1000:.3f} 秒起）。也可能是刻意强调，请试听确认。')
+                       reason=f'检测到相邻词句重复，建议只保留一次（从 {tokens[i].start_ms / 1000:.3f} 秒起，建议保留 {reference.start_ms / 1000:.3f} 秒后的版本）。也可能是口吃或刻意强调，请试听确认。')
             i += consumed
             continue
         # faster-whisper transcribes the same hesitation sound with different homophone

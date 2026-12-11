@@ -88,7 +88,7 @@ export function RecordPage({
 
       {saveState !== 'idle' && <p role="status">{saveState === 'saving' ? uiText("保存中：正在等待服务端确认全部录音…") : saveState === 'saved' ? uiText("录音已保存，正在准备转写与剪辑。") : uiText("连接异常或保存未确认，请下载本地备份核对。")}</p>}
       {(captureState === 'STOPPED' || session?.captureStatus === 'STOPPED') && (
-        <Card title={uiText("录音已结束")} hint={uiText("下一步转写文字、选择需要删除的内容，再试听导出。降噪可按需使用。")}>
+        <Card title={uiText("录音已结束")} hint={uiText("录音已保存；音频分析完成后会自动准备本机转写。接下来按顺序剪辑文字、确认建议，再生成并试听成片。降噪可按需使用。")}>
           <button className="btn btn--primary" onClick={onContinue}>{uiText("下一步：转写与剪辑")}</button>
         </Card>
       )}
@@ -124,9 +124,8 @@ export function RecordPage({
           title={uiText("录制控制")}
           action={<span className="mono" style={{ color: 'var(--text-faint)' }}>{tc(committedDurationMs)}</span>}
         >
-          <div className="grid grid--3" style={{ marginBottom: 'var(--sp-4)' }}>
-            <Stat k={uiText("已录")} v={dur(committedDurationMs)} />
-            <Stat k={uiText("已确认")} v={dur(committedDurationMs)} />
+          <div className="grid grid--2" style={{ marginBottom: 'var(--sp-4)' }}>
+            <Stat k={uiText("已录制时长")} v={dur(committedDurationMs)} />
             <Stat k={uiText("质量提醒")} v={String(qualityEvents.length)} note={warning ? uiText("含严重警告") : undefined} />
           </div>
 

@@ -1,12 +1,22 @@
 import { uiText } from './i18n'
-/** 时间码统一 mm:ss.mmm——三位毫秒，因为切点精度目标就在毫秒量级。 */
+/** 时间码统一 hh:mm:ss.mmm，毫秒固定三位，避免把时间误读成十进制秒。 */
 export function tc(ms: number): string {
   const sign = ms < 0 ? '-' : ''
   const v = Math.abs(Math.round(ms))
-  const m = Math.floor(v / 60000)
+  const h = Math.floor(v / 3600000)
+  const m = Math.floor((v % 3600000) / 60000)
   const s = Math.floor((v % 60000) / 1000)
   const f = v % 1000
-  return `${sign}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(f).padStart(3, '0')}`
+  return `${sign}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(f).padStart(3, '0')}`
+}
+
+/** Parse the UI timecode format hh:mm:ss.mmm into milliseconds. */
+export function parseTc(value: string): number {
+  const match = value.trim().match(/^(\d{2,}):(\d{2}):(\d{2})\.(\d{3})$/)
+  if (!match) return Number.NaN
+  const [, hours, minutes, seconds, milliseconds] = match
+  if (Number(minutes) > 59 || Number(seconds) > 59) return Number.NaN
+  return Number(hours) * 3600000 + Number(minutes) * 60000 + Number(seconds) * 1000 + Number(milliseconds)
 }
 
 /** 时长用人读格式，不带毫秒——用于"已录 12 分 04 秒"这类叙述位置。 */

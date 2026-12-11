@@ -1,13 +1,16 @@
 import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { useEffect, useMemo, useState } from 'react'
 import type { VoiceJob } from '../types/api'
+
 export function voiceTime(seconds:number) {
   const value=Math.max(0,Math.ceil(seconds))
   if(value<60)return uiText('{0} 秒', [value])
   if(value<3600)return uiText('{0} 分 {1} 秒', [Math.floor(value/60), value%60])
   return uiText('{0} 小时 {1} 分', [Math.floor(value/3600), Math.floor(value%3600/60)])
 }
+
 type ProgressJob=Pick<VoiceJob,'status'|'progress'|'completedSegments'|'totalSegments'|'errorMessage'|'phase'|'elapsedSeconds'|'etaSeconds'|'currentSegment'|'currentText'|'lastUpdateSeconds'>
+
 export function VoiceTaskProgress({job}:{job:ProgressJob}) {
   useLocale()
   const active=job.status==='QUEUED'||job.status==='GENERATING'
@@ -19,6 +22,28 @@ export function VoiceTaskProgress({job}:{job:ProgressJob}) {
   const eta=sample.eta==null?null:sample.eta-age
   const percent=job.status==='COMPLETED'?100:Math.min(99,Math.floor(job.progress*100))
   const phase=job.phase??(job.status==='QUEUED'?'queued':job.status==='COMPLETED'?'completed':job.status==='FAILED'?'failed':'preparing')
-  const phaseLabel:Record<string,string>={queued:'排队等待本机处理',preparing:'准备引擎 / 生成首段',loading_model:'正在加载声音模型与参考声音',synthesizing:`正在生成第 ${job.currentSegment || Math.min(job.totalSegments,job.completedSegments+1)} / ${job.totalSegments} 段`,finalizing:'正在合并音频并保存结果',completed:'声音已生成',failed:'声音生成失败'}
-  return <section className={`voice-task-progress${job.status==='FAILED'?' voice-task-progress--failed':''}`} aria-label={uiText("配音生成进度")}><div className="voice-task-progress__heading"><strong role="status">{uiLabel(phaseLabel[phase]??phase)}</strong><b>{percent}%</b></div><progress max={100} value={percent} aria-label={uiText("配音生成进度")}/><div className="voice-task-progress__stats"><span>{uiText("已完成")}<strong>{job.completedSegments} / {job.totalSegments}{uiText("段")}</strong></span><span>{job.status==='QUEUED'?uiText("已等待"):uiText("已用时间")} <strong>{elapsed==null?uiText("未记录"):voiceTime(elapsed)}</strong></span><span>{uiText("预计剩余")}<strong>{job.status==='COMPLETED'?uiText("已完成"):!active?uiText("已结束"):eta!=null&&eta>0?uiText("约 {0}", [voiceTime(eta)]):job.completedSegments===0?uiText("首段完成后估算"):uiText("正在重新估算")}</strong></span></div>{job.currentText&&active&&<p className="voice-task-progress__text">{uiText("当前片段：")}{job.currentText}</p>}{active&&<small>{phase==='loading_model'?uiText("首次加载可能较慢，暂时不能准确估计剩余时间。"):uiText("剩余时间根据已完成片段估算，受文稿长度和本机速度影响，可能波动。")}{job.lastUpdateSeconds!=null&&job.lastUpdateSeconds+age>60?uiText(" 最近一次片段进度更新：{0}前。", [voiceTime(job.lastUpdateSeconds+age)]):''}</small>}{job.status==='FAILED'&&<p role="alert">{uiLabel(job.errorMessage)}</p>}</section>
+  const nextSegment=job.currentSegment || Math.min(job.totalSegments,job.completedSegments+1)
+  const phaseLabel:Record<string,string>={
+    queued:'排队等待本机处理',
+    preparing:'准备引擎 / 生成首段',
+    loading_model:'正在加载声音模型与参考声音',
+    synthesizing:'正在生成第 '+nextSegment+' / '+job.totalSegments+' 段',
+    finalizing:'正在合并音频并保存结果',
+    completed:'声音已生成',
+    failed:'声音生成失败',
+  }
+  const remaining=job.status==='COMPLETED'?uiText('已完成'):!active?uiText('已结束')
+    :eta!=null&&eta>0?uiText('约 {0}',[voiceTime(eta)])
+    :job.completedSegments===0?uiText('首段完成后估算'):uiText('正在重新估算')
+  return <section className={job.status==='FAILED'?'voice-task-progress voice-task-progress--failed':'voice-task-progress'} aria-label={uiText('配音生成进度')}>
+    <div className="voice-task-progress__heading"><strong role="status">{uiLabel(phaseLabel[phase]??phase)}</strong><b>{percent}%</b></div>
+    <progress max={100} value={percent} aria-label={uiText('配音生成进度')}/>
+    <div className="voice-task-progress__summary">
+      <span>{uiText('已完成')} {job.completedSegments}/{job.totalSegments}{uiText('段')}</span>
+      <span>{job.status==='QUEUED'?uiText('已等待'):uiText('已用时间')} {elapsed==null?uiText('未记录'):voiceTime(elapsed)}</span>
+      <span>{uiText('预计剩余')} {remaining}</span>
+    </div>
+    {active&&<small>{phase==='loading_model'?uiText('首次加载可能需要较长时间。'):job.lastUpdateSeconds!=null&&job.lastUpdateSeconds+age>60?uiText('暂未收到新片段进度：{0}。',[voiceTime(job.lastUpdateSeconds+age)]):uiText('预计剩余时间会随本机负载变化。')}</small>}
+    {job.status==='FAILED'&&<p role="alert">{uiLabel(job.errorMessage)}</p>}
+  </section>
 }

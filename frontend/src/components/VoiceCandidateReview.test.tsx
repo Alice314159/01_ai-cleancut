@@ -94,7 +94,7 @@ describe('voice candidate review', () => {
     expect(html.match(/<audio /g)).toHaveLength(1)
     expect(html).toContain('<mark>去</mark>')
     expect(html).not.toContain('今天公园')
-    expect(html).toContain('待处理 (1)')
+    expect(html).toContain('有差异 (1)')
     expect(html).not.toContain('<textarea')
   })
 })
@@ -115,7 +115,7 @@ it('keeps ignored sentences out of the default review queue without counting the
   const verification:VoiceVerification={status:'COMPLETED',message:'完成',disclaimer:'请试听',segments:[{...line,expected:line.text,recognized:'错误',matches:false,issueCount:1,issues:[]}]}
   const html=renderToStaticMarkup(<VoiceCandidateReview job={{...job,verification,options:{...job.options,segments:[line],ignored_review_indexes:[0]}}} disabled={false} onNewJob={()=>{}}/>)
   expect(html).toContain('已忽略 (1)')
-  expect(html).toContain('待处理 (0)')
+  expect(html).toContain('有差异 (0)')
   expect(html).toContain('查看全部句子')
   expect(html).not.toContain('class="voice-sentence-preview"')
   expect(html).not.toContain('核对通过')
