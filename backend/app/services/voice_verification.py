@@ -14,11 +14,7 @@ DISCLAIMER = '自动转写也可能出错；差异仅供定位试听，不代表
 
 
 def normalize(value):
-    try:
-        from zhconv import convert
-        value = convert(value, 'zh-hans')
-    except ImportError:
-        pass
+    value = transcription.to_simplified(value)
     return ''.join(char for char in unicodedata.normalize('NFKC', value).casefold() if char.isalnum())
 
 

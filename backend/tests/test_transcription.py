@@ -1,5 +1,6 @@
 """State/atomicity regressions use controlled engines; asr_smoke.py tests the real model."""
 from pathlib import Path
+import sys
 import threading
 import time
 from types import SimpleNamespace as NS
@@ -94,6 +95,19 @@ def test_chinese_output_is_converted_to_simplified(isolated_backend, source, mon
     would see this as garbled/wrong-looking text. We convert whenever info.language == 'zh',
     independent of what was requested.
     """
+    pytest.importorskip('zhconv')
+    assert _transcribe_traditional(isolated_backend, source, monkeypatch) == '这是测试'
+
+
+def test_chinese_output_kept_when_zhconv_missing(isolated_backend, source, monkeypatch):
+    """zhconv is an optional ASR extra; without it the job still completes with the model text."""
+    monkeypatch.setitem(sys.modules, 'zhconv', None)
+    transcription._zhconv.cache_clear()
+    monkeypatch.setattr(transcription, '_zhconv', transcription._zhconv.__wrapped__)
+    assert _transcribe_traditional(isolated_backend, source, monkeypatch) == '這是測試'
+
+
+def _transcribe_traditional(isolated_backend, source, monkeypatch):
     class ChineseEngine:
         def transcribe(self, filename, **kwargs):
             return iter([NS(start=0.0, end=1.0, text='這是測試', words=[
@@ -108,8 +122,7 @@ def test_chinese_output_is_converted_to_simplified(isolated_backend, source, mon
         result = db.get(TranscriptionJob, job_id)
         assert result.status == 'COMPLETED'
         assert result.detected_language == 'zh'
-        token = db.query(TranscriptToken).one()
-        assert token.text == '这是测试'
+        return db.query(TranscriptToken).one().text
 
 
 def test_generator_failure_keeps_previous_success(isolated_backend, source, monkeypatch):

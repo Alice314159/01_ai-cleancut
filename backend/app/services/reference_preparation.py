@@ -45,11 +45,7 @@ def prepare(source):
                     model=transcription.get_model(config.ASR_MODEL,str(config.ASR_MODEL_DIR),True)
                     segments,info=model.transcribe(str(reference),beam_size=5,vad_filter=True,condition_on_previous_text=False)
                     text=''.join(segment.text for segment in segments).strip()
-                    if info.language=='zh':
-                        try:
-                            from zhconv import convert
-                            text=convert(text,'zh-hans')
-                        except ImportError:pass
+                    if info.language=='zh':text=transcription.to_simplified(text)
                     if not text:warnings.append('未识别到文字，可试听后补充对应文字。')
                 except Exception:
                     warnings.append('本地转写模型未就绪或识别失败，请补充这段录音对应的文字。')
