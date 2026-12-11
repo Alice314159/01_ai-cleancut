@@ -102,3 +102,26 @@ def test_no_segment_cap_and_paragraph_pauses_are_not_capped():
 def test_marked_pause_limit_reports_actual_total():
     with pytest.raises(ValueError,match='当前 125 秒'):
         speech_script.plan('正文'+'[停顿:5s]正文'*25,0)
+
+
+def test_edited_segment_plan_has_no_segment_cap():
+    from app.schemas.voice_generation import VoiceOptions
+    text = '\n'.join(f'第{i}行，开学的时候，毕业的不是我。' for i in range(300))
+    parts = speech_script.plan(text, 600, 65)
+    assert sum('text' in part for part in parts) == 300
+    options = VoiceOptions.model_validate({'model': 'qwen3-tts-base', 'text': text, 'longForm': True,
+                                           'segmentTarget': 65, 'segmentPlan': parts})
+    assert len(options.segment_plan) == len(parts)
+
+
+def test_edited_segment_plan_still_rejects_bad_edits():
+    text = '第一句。\n第二句。[停顿:5s]第三句。'
+    parts = speech_script.plan(text, 600)
+    assert speech_script.validate_parts(text, parts) == parts
+    with pytest.raises(ValueError, match='不一致'):
+        speech_script.validate_parts(text, [p for p in parts if p.get('text') != '第二句。'])
+    with pytest.raises(ValueError, match='静音片段过多'):
+        speech_script.validate_parts(text, parts + [{'pause_ms': 5000}] * 10)
+    marked = '正文' + '[停顿:5s]正文' * 25
+    with pytest.raises(ValueError, match='当前 125 秒'):
+        speech_script.validate_parts(marked, [{'text': '正文'}] + [{'pause_ms': 5000}, {'text': '正文'}] * 25)

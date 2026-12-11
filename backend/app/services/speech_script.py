@@ -211,7 +211,6 @@ def validate_parts(source_text, parts, target_size=None):
     """Validate an edited preview plan without allowing dropped or invented text."""
     spoken = []
     segments = 0
-    pause_ms = 0
     for part in parts:
         if 'text' in part:
             value = part['text']
@@ -227,18 +226,22 @@ def validate_parts(source_text, parts, target_size=None):
             value = part['pause_ms']
             if not isinstance(value, int) or not 0 <= value <= 5000:
                 raise ValueError('单次静音需为 0～5000 毫秒')
-            pause_ms += value
         else:
             raise ValueError('分段内容格式无效')
     expected = re.sub(r'\s+', '', spoken_text(source_text))
     if ''.join(spoken) != expected:
         raise ValueError('分段预览与原文不一致，请重新载入预览后再生成')
-    if not segments or segments > 120:
-        raise ValueError('朗读分段需为 1～120 段')
-    if pause_ms > 120000:
-        raise ValueError('添加静音超限：上限 120 秒，请减少停顿')
-    if len(parts) > 1000:
-        raise ValueError('控制片段过多，请减少停顿标记')
+    if not segments:
+        raise ValueError('请至少保留一个朗读片段')
+    # Like plan(): no segment-count cap, and only hand-written [停顿:...] marks count toward the
+    # silence limit. Each pause part sits between text parts or replaces a written mark, so a
+    # plan can never hold more pauses than that — this bounds silence without a fixed count.
+    markers = list(MARKER.finditer(source_text))
+    marked_ms = sum(int(Decimal(m.group(1)) * (1000 if m.group(2) and m.group(2).lower() == 's' else 1)) for m in markers)
+    if marked_ms > MAX_MARKED_PAUSE_MS:
+        raise ValueError(f'添加静音超限：当前 {marked_ms / 1000:g} 秒，上限 {MAX_MARKED_PAUSE_MS // 1000} 秒。请减少文稿中的 [停顿:...] 标记。')
+    if len(parts) - segments > segments + len(markers):
+        raise ValueError('静音片段过多，请重新载入分段预览')
     return parts
 
 
