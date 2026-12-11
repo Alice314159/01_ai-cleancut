@@ -4,6 +4,7 @@ from decimal import Decimal
 
 MARKER = re.compile(r'\[(?:停顿|pause)\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s)?\]', re.IGNORECASE)
 MAX_SEGMENT = 240
+MAX_MARKED_PAUSE_MS = 120000
 
 
 def split_speech(text):
@@ -28,7 +29,7 @@ def plan(text, paragraph_pause_ms=600):
         lines = [line.strip() for line in value.splitlines() if line.strip()]
         for index, line in enumerate(lines):
             if index and paragraph_pause_ms:
-                parts.append({'pause_ms': paragraph_pause_ms})
+                parts.append({'pause_ms': paragraph_pause_ms, 'paragraph': True})
             parts.extend({'text': piece} for piece in split_speech(line))
     cursor = 0
     for marker in MARKER.finditer(text):
@@ -42,15 +43,12 @@ def plan(text, paragraph_pause_ms=600):
     literal(text[cursor:])
     if not any(part.get('text') for part in parts):
         raise ValueError('请输入需要朗读的正文，不能只有停顿标记')
-    spoken_segments = sum(bool(part.get('text')) for part in parts)
-    pause_ms = sum(part.get('pause_ms', 0) for part in parts)
-    if spoken_segments > 120:
-        raise ValueError(f'朗读分段超限：当前 {spoken_segments} 段，上限 120 段。每个非空换行都会单独分段，请合并短行或分批生成；无需直接删减正文。')
-    if pause_ms > 120000:
-        raise ValueError(f'添加静音超限：当前 {pause_ms / 1000:g} 秒，上限 120 秒。请降低段落停顿或减少文稿中的 [停顿:...] 标记。')
-    if len(parts) > 1000:
-        raise ValueError(f'控制片段过多：当前 {len(parts)} 个，请减少反复插入的停顿标记。')
-    return parts
+    # No segment-count cap: the request's character limit already bounds the work.
+    # Only hand-written [停顿:...] marks are capped; automatic paragraph pauses scale with the text.
+    marked_pause_ms = sum(part.get('pause_ms', 0) for part in parts if not part.get('paragraph'))
+    if marked_pause_ms > MAX_MARKED_PAUSE_MS:
+        raise ValueError(f'添加静音超限：当前 {marked_pause_ms / 1000:g} 秒，上限 {MAX_MARKED_PAUSE_MS // 1000} 秒。请减少文稿中的 [停顿:...] 标记。')
+    return [{key: value for key, value in part.items() if key != 'paragraph'} for part in parts]
 
 
 def spoken_text(text):
@@ -73,6 +71,4 @@ def sentence_plan(text, paragraph_pause_ms=600):
             cursor = boundary.end()
         if part['text'][cursor:].strip():
             parts.append({'text': part['text'][cursor:].strip()})
-    if sum('text' in part for part in parts) > 120:
-        raise ValueError('逐句配音最多 120 个语句片段，请按章节分批生成。')
     return parts

@@ -31,7 +31,7 @@ def plan(text, paragraph_pause_ms=500):
         if current not in roles:
             roles.append(current)
         if parts and paragraph_pause_ms and 'pause_ms' not in parts[-1] and 'pause_ms' not in utterance[0]:
-            parts.append({'pause_ms': paragraph_pause_ms})
+            parts.append({'pause_ms': paragraph_pause_ms, 'paragraph': True})
         for part in utterance:
             if 'text' in part:
                 parts.append(dict(part, role=current, index=sequence))
@@ -40,8 +40,11 @@ def plan(text, paragraph_pause_ms=500):
                 parts.append(part)
     if not sequence:
         raise ValueError('请填写角色标签和台词')
-    if len(roles) > 8 or len(parts) > 120 or sum(p.get('pause_ms', 0) for p in parts) > 120000:
-        raise ValueError('最多支持 8 个角色、120 个语音／静音片段及两分钟添加静音')
+    if len(roles) > 8:
+        raise ValueError('最多支持 8 个角色')
+    if sum(p.get('pause_ms', 0) for p in parts) - sum(p.get('pause_ms', 0) for p in parts if p.get('paragraph')) > speech_script.MAX_MARKED_PAUSE_MS:
+        raise ValueError('添加静音超限：文稿中的 [停顿:...] 合计最多两分钟')
+    parts = [{key: value for key, value in part.items() if key != 'paragraph'} for part in parts]
     if unlabeled:
         warnings.append('未标注角色的行按上一角色处理；开头未标注的内容归为旁白，请核对分段。')
     return dict(roles=roles, parts=parts, warnings=warnings)

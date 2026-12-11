@@ -69,8 +69,6 @@ def test_sentence_boundaries_keep_quotes_decimals_and_pauses():
     parts = speech_script.sentence_plan(text, 600)
     assert parts == [dict(text='他说：“你好！”'), dict(text='然后离开。'), dict(pause_ms=600),
                      dict(text='It is 3.14.'), dict(text='Next sentence!'), dict(pause_ms=250), dict(text='结束。')]
-    with pytest.raises(ValueError, match='120'):
-        speech_script.sentence_plan('一句。' * 121)
 
 
 @pytest.fixture()

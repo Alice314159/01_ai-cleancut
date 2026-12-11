@@ -231,7 +231,7 @@ def run(job_id):
             if [segment['index'] for segment in segments] != [index for index, part in enumerate(parts) if 'text' in part]:
                 raise ValueError('逐句音频不完整，未发布候选')
             duration = round(rendered.sample_count * 1000 / rendered.sample_rate)
-            if not 0 < duration <= (1800000 if long_form else 300000):
+            if not 0 < duration <= (3600000 if long_form else 300000):
                 raise ValueError('生成音频超过时长上限，请缩短文字后重试')
             db.rollback()
             db.execute(text('BEGIN IMMEDIATE'))

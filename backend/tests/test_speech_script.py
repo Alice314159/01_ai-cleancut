@@ -92,8 +92,13 @@ def test_paragraph_pauses_do_not_count_as_spoken_segments():
     assert sum(p.get('pause_ms',0) for p in parts)==59400
 
 
-def test_limits_report_actual_count_and_remedy():
-    with pytest.raises(ValueError,match='当前 121 段'):
-        speech_script.plan('\n'.join(['正文']*121),0)
+def test_no_segment_cap_and_paragraph_pauses_are_not_capped():
+    parts=speech_script.plan('\n'.join(['正文']*300),5000)
+    assert sum(bool(p.get('text')) for p in parts)==300
+    assert all(set(p) <= {'text','pause_ms'} for p in parts)
+    assert len(speech_script.sentence_plan('一句。'*300))==300
+
+
+def test_marked_pause_limit_reports_actual_total():
     with pytest.raises(ValueError,match='当前 125 秒'):
-        speech_script.plan('\n'.join(['正文']*26),5000)
+        speech_script.plan('正文'+'[停顿:5s]正文'*25,0)

@@ -185,3 +185,11 @@ def test_saved_role_voices_need_no_uploads(client,dialogue_engine):
     response=client.post(f'/api/sessions/{sid}/dialogue-jobs',data={'options':json.dumps({'text':TEXT,'roles':roles,'confirmed':True})})
     assert response.status_code==202,response.text
     assert latest(client,sid)['status']=='COMPLETED'
+
+
+def test_long_dialogue_has_no_segment_cap_but_marked_pauses_are_capped():
+    result = dialogue_script.plan('\n'.join(f'{"甲" if i % 2 else "乙"}：第{i}句。' for i in range(200)), 500)
+    assert sum('text' in part for part in result['parts']) == 200
+    assert all('paragraph' not in part for part in result['parts'])
+    with pytest.raises(ValueError, match='停顿'):
+        dialogue_script.plan('甲：开始' + '[停顿:5s]继续' * 25)
