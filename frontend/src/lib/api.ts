@@ -179,6 +179,9 @@ export const api = {
   voiceSentenceUrl(sessionId: string, jobId: string, index: number) {
     return `${API_BASE}/api/sessions/${sessionId}/voice-jobs/${jobId}/sentences/${index}/audio`
   },
+  voiceSentenceDownloadUrl(sessionId: string, jobId: string, index: number, name: string) {
+    return `${API_BASE}/api/sessions/${sessionId}/voice-jobs/${jobId}/sentences/${index}/audio?${new URLSearchParams({ download: 'true', name })}`
+  },
   voiceJobs(sessionId: string) { return request<VoiceJob[]>(`/api/sessions/${sessionId}/voice-jobs`) },
   verifyVoice(sessionId: string, jobId: string) {
     return request<VoiceJob>(`/api/sessions/${sessionId}/voice-jobs/${jobId}/verify`, { method: 'POST' })
@@ -279,8 +282,9 @@ export const api = {
   getRender(id: string) {
     return requestOrNull<RenderOutput>(`/api/sessions/${id}/render`)
   },
-  downloadUrl(id: string, versionId: string) {
-    return `${API_BASE}/api/sessions/${id}/versions/${versionId}/audio?download=true`
+  downloadUrl(id: string, versionId: string, name?: string) {
+    const query = new URLSearchParams({ download: 'true', ...(name ? { name } : {}) })
+    return `${API_BASE}/api/sessions/${id}/versions/${versionId}/audio?${query}`
   },
   suggestDecisions(id: string, transcriptionJobId: string) {
     return request<{ addedCount: number; decisions: EditDecision[] }>(`/api/sessions/${id}/decisions/suggest`, {

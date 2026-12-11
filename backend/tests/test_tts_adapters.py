@@ -8,7 +8,7 @@ from scripts import run_tts
 @pytest.fixture()
 def fake_runtime(monkeypatch):
     monkeypatch.setitem(sys.modules, 'torch', NS(cuda=NS(is_available=lambda: False), float32='float32', float16='float16'))
-    monkeypatch.setitem(sys.modules, 'soundfile', NS(write=lambda *args: None))
+    monkeypatch.setitem(sys.modules, 'soundfile', NS(write=lambda *args, **kwargs: None))
 
 
 def request(model, **kwargs):
@@ -65,3 +65,38 @@ def test_runner_exits_when_its_owner_is_gone():
         'start_lifetime_guard({"owner_pid":-1}); time.sleep(3)'],
         cwd=Path(__file__).resolve().parents[1], timeout=5, capture_output=True)
     assert completed.returncode == 130
+
+
+def test_pictographs_are_not_sent_to_the_model():
+    assert run_tts.speakable('🎧 E23｜毕业的不是我 👍🏻') == 'E23｜毕业的不是我'
+    assert run_tts.speakable('第一句，“你好！”') == '第一句，“你好！”'
+    assert run_tts.speakable('🎧') == '🎧'
+
+
+def test_model_audio_is_written_without_clipping_or_nan(tmp_path):
+    import numpy as np
+    import wave
+    output = tmp_path / 'out.wav'
+    run_tts.write_pcm16(str(output), np.array([0.5, 1.6, -2.0, np.nan, np.inf], dtype=np.float32), 24000)
+    with wave.open(str(output)) as audio:
+        assert audio.getsampwidth() == 2
+        samples = np.frombuffer(audio.readframes(10), np.int16)
+    assert samples[3] == 0 and samples[4] == 0
+    assert abs(int(samples[2])) < 32767 and samples[1] > samples[0] > 0
+
+
+def test_engine_receives_speakable_text(fake_runtime, monkeypatch):
+    seen = []
+    class Model:
+        @classmethod
+        def from_pretrained(cls, path, **kwargs):
+            return cls()
+        def create_voice_clone_prompt(self, **kwargs):
+            return ['ref']
+        def generate_voice_clone(self, **kwargs):
+            seen.append(kwargs['text'])
+            return [[0]], 24000
+    monkeypatch.setitem(sys.modules, 'qwen_tts', NS(Qwen3TTSModel=Model))
+    run_tts.generate(dict(request('qwen3-tts-base'), text='🎧 欢迎回来'), '/output.wav')
+    assert seen == ['欢迎回来']
+

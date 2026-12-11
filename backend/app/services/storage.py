@@ -30,3 +30,11 @@ async def append_chunk(session_id: str, chunk: bytes) -> None:
         await f.write(chunk)
         await f.flush()
         await asyncio.to_thread(os.fsync, f.fileno())
+
+
+def download_name(name: str | None, default: str, suffix: str) -> str:
+    """A safe attachment file name from user-visible text such as "录音标题-第3句"."""
+    import re
+    stem = re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]+', ' ', name or '').strip(' .')[:80]
+    return f"{stem or default}{suffix}"
+

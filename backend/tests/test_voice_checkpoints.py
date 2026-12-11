@@ -28,6 +28,11 @@ def test_partial_sentence_is_playable_and_resume_only_generates_missing(client, 
     assert failed['completedSegments'] == 1 and failed['resultVersionId'] is None
     prefix = f"/api/sessions/{sid}/voice-jobs/{failed['id']}"
     before = client.get(prefix + '/sentences/0/audio').content
+    download = client.get(prefix + '/sentences/0/audio', params={'download': 'true', 'name': '标题/第1句'})
+    assert download.status_code == 200 and download.content == before
+    assert download.headers['content-disposition'].startswith('attachment;')
+    assert "filename*=utf-8''%E6%A0%87%E9%A2%98%20%E7%AC%AC1%E5%8F%A5.wav" in download.headers['content-disposition']
+    assert client.get(prefix + '/sentences/0/audio').headers['content-disposition'].startswith('inline;')
     assert client.get(prefix + '/sentences/1/audio').status_code == 404
     assert client.get(f"/api/sessions/other/voice-jobs/{failed['id']}/sentences/0/audio").status_code == 404
     assert client.post(prefix + '/resume').status_code == 202

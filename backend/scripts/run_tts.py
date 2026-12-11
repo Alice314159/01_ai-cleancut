@@ -22,13 +22,36 @@ def start_lifetime_guard(request):
     threading.Thread(target=watch, daemon=True).start()
 
 
+def speakable(text):
+    """Drop emoji and other pictographs that speech models cannot read; they tend to come out as noise."""
+    import unicodedata
+    kept = ''.join(ch for ch in text if unicodedata.category(ch) not in ('So', 'Cs', 'Co', 'Cf')
+                   and not 0xFE00 <= ord(ch) <= 0xFE0F and not 0x1F3FB <= ord(ch) <= 0x1F3FF)
+    return kept.strip() or text
+
+
+def write_pcm16(output, samples, rate):
+    """Write model float audio as PCM16 without clipping: NaN/inf become silence, overs are scaled down."""
+    import numpy as np
+    import soundfile as sf
+    samples = np.nan_to_num(np.asarray(samples, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    peak = float(np.max(np.abs(samples))) if samples.size else 0.0
+    if peak > 0.98:
+        samples = samples * (0.98 / peak)
+    sf.write(output, samples, rate, subtype='PCM_16')
+
+
 def load_engine(request):
+    speak = _load_engine(request)
+    return lambda text, output: speak(speakable(text), output)
+
+
+def _load_engine(request):
     repo = request.get('repo_dir')
     if repo:
         sys.path.insert(0, repo)
         sys.path.insert(0, str(Path(repo) / 'third_party' / 'Matcha-TTS'))
     import torch
-    import soundfile as sf
     model_id = request['model']
     reference = request['reference_audio']
     style = request.get('style', '').strip()
@@ -45,7 +68,7 @@ def load_engine(request):
             waves, rate = model.generate_voice_clone(text=text,
                     language={'zh': 'Chinese', 'en': 'English', 'auto': 'Auto'}[request['language']],
                     voice_clone_prompt=prompt, max_new_tokens=4096)
-            sf.write(output, waves[0], rate)
+            write_pcm16(output, waves[0], rate)
     elif model_id == 'index-tts-2.5':
         from indextts.infer_v2_5 import IndexTTS2
         model = IndexTTS2(cfg_path=str(Path(model_dir) / 'config.yaml'), model_dir=model_dir,
@@ -69,7 +92,7 @@ def load_engine(request):
             chunks = [item['tts_speech'].detach().cpu() for item in stream]
             if not chunks:
                 raise ValueError('模型未生成声音')
-            sf.write(output, torch.cat(chunks, dim=1).squeeze(0).numpy(), model.sample_rate)
+            write_pcm16(output, torch.cat(chunks, dim=1).squeeze(0).numpy(), model.sample_rate)
     else:
         raise ValueError('Unknown model')
     return speak
@@ -143,7 +166,7 @@ def generate_script(request, output):
                         count += len(data) // (channels * width)
                         if count * channels * width > (300 if request.get('long_form') else 60) * 1024 * 1024:
                             raise ValueError('生成音频超过大小上限')
-                        if count > rate * (1800 if request.get('long_form') else 300):
+                        if count > rate * (3600 if request.get('long_form') else 300):
                             raise ValueError('生成音频超过时长限制')
                     manifest.append(dict(index=index, text=part['text'], startFrame=start_frame, endFrame=count,
                                          sampleRate=rate, startMs=round(start_frame * 1000 / rate),
@@ -154,7 +177,7 @@ def generate_script(request, output):
                 completed_chars+=len(part['text'])
                 report('finalizing' if completed==total else 'synthesizing')
             silence = round(pending_pause * rate / 1000) if rate else 0
-            if rate and count + silence > rate * (1800 if request.get('long_form') else 300):
+            if rate and count + silence > rate * (3600 if request.get('long_form') else 300):
                 raise ValueError('生成音频超过时长限制')
             while silence:
                 block = min(silence, 65536)

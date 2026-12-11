@@ -320,7 +320,7 @@ def list_versions(session_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{session_id}/versions/{version_id}/audio")
-def get_version_audio(session_id: str, version_id: str, download: bool = False, db: Session = Depends(get_db)):
+def get_version_audio(session_id: str, version_id: str, download: bool = False, name: str | None = None, db: Session = Depends(get_db)):
     """
     真实的音频文件流——不是占位符。原始版本是浏览器录的 webm，
     降噪版本是谱减法算法实际处理出来的 wav，两者都能直接在 <audio> 里播放对比。
@@ -340,7 +340,7 @@ def get_version_audio(session_id: str, version_id: str, download: bool = False, 
     return FileResponse(
         path,
         media_type=media_type,
-        filename=f"{version.version_type}{path.suffix}",
+        filename=storage.download_name(name, version.version_type, path.suffix),
         content_disposition_type="attachment" if download else "inline",
     )
 

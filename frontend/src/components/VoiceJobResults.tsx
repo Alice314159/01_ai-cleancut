@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
-import { VoiceSentencePreview } from './VoiceSentencePreview'
+import { CompactAudioPlayer } from './CompactAudioPlayer'
+import { SentenceDownload, sentenceFileName } from './SentenceDownload'
 import { uiText, useLocale } from '../lib/i18n'
 import type { VoiceJob } from '../types/api'
 import { VoiceTaskProgress } from './VoiceTaskProgress'
@@ -88,11 +89,18 @@ function TaskActions({job}:{job:ResultJob}) {
   </div>
 }
 function ReadySentences({job}:{job:ResultJob}) {
-  if(!job.readySegments?.length)return null
-  return <section aria-label={uiText('已完成句子')}><h4>{uiText('已完成句子')}</h4>
-    {job.readySegments.map(line=><VoiceSentencePreview key={line.index} sessionId={job.sessionId} ordinal={line.ordinal} role={line.role}
-      audioUrl={api.voiceSentenceUrl(job.sessionId,job.id,line.index)}
-      line={{index:line.index,text:line.text,startMs:0,endMs:line.durationMs,audioVersionId:''}}/>)}
+  const ready=job.readySegments??[]
+  if(!ready.length)return null
+  const latest=ready[ready.length-1]
+  // One compact row per sentence and no inner scroll box, so every finished sentence is visible at a glance.
+  return <section className="ready-sentences" aria-label={uiText('已完成句子')}>
+    <h4>{uiText('已完成句子')} <span>{ready.length}{job.totalSegments?` / ${job.totalSegments}`:''}</span></h4>
+    <ol>{ready.map(line=><li key={line.index} className={line===latest?'is-latest':undefined}>
+      <b>{uiText('第 {0} 句',[line.ordinal+1])}{line.role&&<> · {line.role}</>}</b>
+      <p title={line.text}>{line.text}</p>
+      <CompactAudioPlayer src={api.voiceSentenceUrl(job.sessionId,job.id,line.index)} durationMs={line.durationMs} label={uiText('试听第 {0} 句',[line.ordinal+1])}/>
+      <SentenceDownload ordinal={line.ordinal} href={api.voiceSentenceDownloadUrl(job.sessionId,job.id,line.index,sentenceFileName(line.ordinal,line.role))}/>
+    </li>)}</ol>
   </section>
 }
 

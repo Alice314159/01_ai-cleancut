@@ -79,3 +79,21 @@ it('shows candidate name, final selection and changed sentence in either languag
   expect(html).toContain('Delete this record')
   expect(html).not.toMatch(/[\u4e00-\u9fff]/)
 })
+
+it('lists every finished sentence as a compact row and marks the newest',()=>{
+  const ready=Array.from({length:14},(_,i)=>({index:i*2,ordinal:i,text:`第${i+1}句的内容`,durationMs:1000+i}))
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,status:'GENERATING',resultVersionId:null,completedSegments:14,totalSegments:19,readySegments:ready}]}
+    modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).toContain('已完成句子 <span>14 / 19</span>')
+  expect(html.match(/<li/g)?.length).toBe(14)
+  expect(html).toContain('第14句的内容')
+  expect(html).toMatch(/<li class="is-latest"><b>第 14 句/)
+})
+
+
+it('offers a per-sentence WAV download named after the sentence',()=>{
+  const html=renderToStaticMarkup(<VoiceJobResults jobs={[{...base,status:'GENERATING',resultVersionId:null,
+    readySegments:[{index:4,ordinal:2,text:'第三句',role:'老师',durationMs:900}]}]} modelName={()=>'Qwen3-TTS Base'}>{()=>null}</VoiceJobResults>)
+  expect(html).toContain('aria-label="下载第 3 句"')
+  expect(html).toContain('/sentences/4/audio?download=true&amp;name=%E7%AC%AC3%E5%8F%A5-%E8%80%81%E5%B8%88')
+})

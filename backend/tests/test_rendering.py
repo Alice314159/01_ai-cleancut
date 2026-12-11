@@ -91,6 +91,9 @@ def test_manual_cuts_render_exact_samples_and_download(client, recording, isolat
     download = client.get(f"/api/sessions/{session_id}/versions/{output['version']['id']}/audio?download=true")
     assert download.headers['content-disposition'].startswith('attachment;')
     assert download.headers['content-type'].startswith('audio/wav')
+    named = client.get(f"/api/sessions/{session_id}/versions/{output['version']['id']}/audio", params={'download': 'true', 'name': '../第2句'})
+    assert 'filename="第2句.wav"' in named.headers['content-disposition'] or "%E7%AC%AC2%E5%8F%A5.wav" in named.headers['content-disposition']
+    assert '..' not in named.headers['content-disposition']
     assert original_path.read_bytes() == original_bytes
     with isolated_backend() as db:
         roles = {r.role: r.audio_version_id for r in db.query(RoleAssignment).all()}

@@ -19,3 +19,13 @@ it('keeps role names and script unchanged in English and plays only the saved se
   expect(html).not.toContain('controls=')
   expect(html).not.toMatch(/autoplay|autoPlay/)
 })
+
+it('downloads a finished candidate sentence from its saved version with a readable name',()=>{
+  setLocale('en', false)
+  const html = renderToStaticMarkup(<VoiceSentencePreview sessionId="session1" ordinal={1}
+    line={{index:4,text:'Hello.',audioVersionId:'sentence-4',startMs:0,endMs:900}}/>)
+  expect(html).toContain('/sessions/session1/versions/sentence-4/audio?download=true&amp;name=Sentence-2')
+  expect(html).toContain('aria-label="Download sentence 2"')
+  expect(renderToStaticMarkup(<VoiceSentencePreview sessionId="s" ordinal={0} missingAudio
+    line={{index:0,text:'x',audioVersionId:'v',startMs:0,endMs:1}}/>)).not.toContain('sentence-download')
+})

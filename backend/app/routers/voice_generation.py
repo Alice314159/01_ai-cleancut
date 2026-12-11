@@ -269,7 +269,8 @@ def task_out(db, job):
 
 
 @router.get('/sessions/{session_id}/voice-jobs/{job_id}/sentences/{index}/audio')
-def sentence_audio(session_id: str, job_id: str, index: int, db: Session = Depends(get_db)):
+def sentence_audio(session_id: str, job_id: str, index: int, download: bool = False, name: str | None = None,
+                   db: Session = Depends(get_db)):
     from fastapi.responses import FileResponse
     from app.services import voice_checkpoints as checkpoints
     job = owned_job(db, session_id, job_id)
@@ -278,7 +279,9 @@ def sentence_audio(session_id: str, job_id: str, index: int, db: Session = Depen
     path = checkpoints.paths(job)[1] / f'{index}.wav'
     if checkpoints.duration(path) is None:
         raise HTTPException(404, '本句尚未生成完成')
-    return FileResponse(path, media_type='audio/wav')
+    from app.services import storage
+    return FileResponse(path, media_type='audio/wav', filename=storage.download_name(name, f'sentence-{index + 1}', '.wav'),
+                        content_disposition_type='attachment' if download else 'inline')
 
 
 @router.post('/sessions/{session_id}/voice-jobs/{job_id}/stop', response_model=VoiceJobOut)
