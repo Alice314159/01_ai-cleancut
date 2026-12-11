@@ -3,11 +3,11 @@ from app.services import voice_generation
 from tests.test_voice_generation import client, recording, configured, submit, write_candidate
 
 
-def test_candidate_names_final_marker_and_delete_preserve_other_results(client, recording, configured, clean_webm_file, monkeypatch, isolated_backend):
+def test_candidate_names_final_marker_and_delete_preserve_other_results(client, recording, configured, reference_webm_file, monkeypatch, isolated_backend):
     monkeypatch.setattr(voice_generation, 'run_adapter', lambda m,s,r,o,l: write_candidate(r,o))
     sid = recording[0]
-    submit(client,sid,clean_webm_file)
-    submit(client,sid,clean_webm_file)
+    submit(client,sid,reference_webm_file)
+    submit(client,sid,reference_webm_file)
     jobs = client.get(f'/api/sessions/{sid}/voice-jobs').json()
     first, second = jobs
     prefix = f'/api/sessions/{sid}/voice-jobs/'
@@ -41,10 +41,10 @@ def test_mode_is_saved_per_project_and_running_job_takes_precedence(client, reco
     assert client.get('/api/sessions/missing/voice-studio').status_code == 404
 
 
-def test_ignored_review_flags_persist_without_changing_asr_and_reset_on_regeneration(client, recording, configured, clean_webm_file, monkeypatch):
+def test_ignored_review_flags_persist_without_changing_asr_and_reset_on_regeneration(client, recording, configured, reference_webm_file, monkeypatch):
     monkeypatch.setattr(voice_generation, 'run_adapter', lambda m,s,r,o,l: write_candidate(r,o))
     sid=recording[0]
-    submit(client,sid,clean_webm_file)
+    submit(client,sid,reference_webm_file)
     url=f'/api/sessions/{sid}/voice-jobs'
     job=client.get(url).json()[0]
     prefix=url+'/'+job['id']

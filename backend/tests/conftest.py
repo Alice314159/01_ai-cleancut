@@ -103,6 +103,26 @@ def silent_audio_samples() -> np.ndarray:
     return np.zeros(ANALYSIS_SAMPLE_RATE * 2, dtype=np.float32)
 
 
+def speechlike_samples(seconds: float = 10, noise: float = 0.0003, sample_rate: int = ANALYSIS_SAMPLE_RATE, seed: int = 0) -> np.ndarray:
+    """Syllable-like harmonic bursts with short and sentence pauses over a quiet floor.
+
+    Voice references must reach the reference score threshold, which a steady tone cannot.
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * sample_rate)) / sample_rate
+    gate = ((t % 0.35) < 0.25) & ((t % 2.0) < 1.7)
+    phase = 2 * np.pi * np.cumsum(160 + 30 * np.sin(2 * np.pi * 0.7 * t)) / sample_rate
+    voice = sum(0.25 / h * np.sin(h * phase) for h in (1, 2, 3, 4)) * gate
+    return np.clip(voice + rng.normal(0, noise, len(t)), -1, 1).astype(np.float32)
+
+
+@pytest.fixture()
+def reference_webm_file(tmp_path) -> Path:
+    path = tmp_path / "reference.webm"
+    _encode_webm(speechlike_samples(), path)
+    return path
+
+
 @pytest.fixture()
 def clean_webm_file(tmp_path, clean_audio_samples) -> Path:
     path = tmp_path / "clean.webm"
@@ -143,3 +163,14 @@ def repeat_timeline():
         t += len(seg)
 
     return full, marks
+
+
+def reference_wav_bytes(seconds: float = 10, sample_rate: int = 24000) -> bytes:
+    """Mono PCM16 WAV of speech-like audio that passes the reference score threshold."""
+    import io
+    import wave
+    output = io.BytesIO()
+    with wave.open(output, 'wb') as audio:
+        audio.setparams((1, 2, sample_rate, 0, 'NONE', 'not compressed'))
+        audio.writeframes((speechlike_samples(seconds, sample_rate=sample_rate) * 32767).astype('<i2').tobytes())
+    return output.getvalue()

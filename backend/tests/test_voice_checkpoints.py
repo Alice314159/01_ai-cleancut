@@ -7,7 +7,7 @@ from tests.test_voice_generation import client, recording, configured, submit, o
 from tests.test_retakes import wav_bytes
 
 
-def test_partial_sentence_is_playable_and_resume_only_generates_missing(client, recording, configured, clean_webm_file, monkeypatch):
+def test_partial_sentence_is_playable_and_resume_only_generates_missing(client, recording, configured, reference_webm_file, monkeypatch):
     from scripts import run_tts
     sid = recording[0]
     spoken = []
@@ -22,7 +22,7 @@ def test_partial_sentence_is_playable_and_resume_only_generates_missing(client, 
         Path(path).write_bytes(wav_bytes()[0])
     monkeypatch.setattr(run_tts, 'load_engine', lambda request: speak)
     monkeypatch.setattr(voice_generation, 'run_adapter', lambda model, settings, request, output, log: run_tts.generate_script(json.loads(request.read_text()), str(output)))
-    assert submit(client, sid, clean_webm_file, dict(model='index-tts-2.5', text='第一句。第二句。', language='zh')).status_code == 202
+    assert submit(client, sid, reference_webm_file, dict(model='index-tts-2.5', text='第一句。第二句。', language='zh')).status_code == 202
     failed = client.get(f'/api/sessions/{sid}/voice-jobs').json()[0]
     assert failed['status'] == 'FAILED' and failed['canResume']
     assert failed['completedSegments'] == 1 and failed['resultVersionId'] is None
@@ -43,19 +43,19 @@ def test_partial_sentence_is_playable_and_resume_only_generates_missing(client, 
     assert client.post(prefix + '/resume').status_code == 409
 
 
-def test_queued_stop_is_idempotent_and_resume_is_exclusive(client, recording, configured, clean_webm_file, monkeypatch):
+def test_queued_stop_is_idempotent_and_resume_is_exclusive(client, recording, configured, reference_webm_file, monkeypatch):
     monkeypatch.setattr(voice_generation, 'run', lambda job_id: None)
     sid = recording[0]
-    job = submit(client, sid, clean_webm_file).json()
+    job = submit(client, sid, reference_webm_file).json()
     prefix = f"/api/sessions/{sid}/voice-jobs/{job['id']}"
     assert client.post(prefix + '/stop').json()['status'] == 'CANCELLED'
     assert client.post(prefix + '/stop').json()['status'] == 'CANCELLED'
     assert client.post(prefix + '/resume').json()['status'] == 'QUEUED'
     assert client.post(prefix + '/resume').status_code == 409
-    assert submit(client, sid, clean_webm_file).status_code == 409
+    assert submit(client, sid, reference_webm_file).status_code == 409
 
 
-def test_stop_during_generation_retains_completed_sentence(client, recording, configured, clean_webm_file, monkeypatch):
+def test_stop_during_generation_retains_completed_sentence(client, recording, configured, reference_webm_file, monkeypatch):
     sid = recording[0]
     def adapter(model, settings, request, output, log):
         data = json.loads(request.read_text())
@@ -66,16 +66,16 @@ def test_stop_during_generation_retains_completed_sentence(client, recording, co
         assert stopped['stopRequested']
         voice_generation.check_stopped(request.parent)
     monkeypatch.setattr(voice_generation, 'run_adapter', adapter)
-    submit(client, sid, clean_webm_file)
+    submit(client, sid, reference_webm_file)
     job = client.get(f'/api/sessions/{sid}/voice-jobs').json()[0]
     assert job['status'] == 'CANCELLED' and job['canResume']
     assert len(job['readySegments']) == 1
 
 
-def test_recovery_preserves_reference_and_excludes_incomplete_wavs(client, recording, configured, clean_webm_file, monkeypatch, isolated_backend):
+def test_recovery_preserves_reference_and_excludes_incomplete_wavs(client, recording, configured, reference_webm_file, monkeypatch, isolated_backend):
     monkeypatch.setattr(voice_generation, 'run', lambda job_id: None)
     sid = recording[0]
-    data = submit(client, sid, clean_webm_file).json()
+    data = submit(client, sid, reference_webm_file).json()
     with isolated_backend() as db:
         job = db.get(VoiceGenerationJob, data['id'])
         work, assets = voice_checkpoints.paths(job)
@@ -90,7 +90,7 @@ def test_recovery_preserves_reference_and_excludes_incomplete_wavs(client, recor
     assert not (assets / '0.wav').exists()
 
 
-def test_dialogue_partial_group_survives_failure_and_resume(client, configured, clean_webm_file, monkeypatch):
+def test_dialogue_partial_group_survives_failure_and_resume(client, configured, reference_webm_file, monkeypatch):
     from tests.test_dialogue import submit as submit_dialogue, create_workspace, latest
     from scripts import run_tts
     import sys
@@ -111,7 +111,7 @@ def test_dialogue_partial_group_survives_failure_and_resume(client, configured, 
             voice_checkpoints.collect_group(data)
     monkeypatch.setattr(voice_generation, 'run_adapter', adapter)
     sid = create_workspace(client)
-    submit_dialogue(client, sid, clean_webm_file)
+    submit_dialogue(client, sid, reference_webm_file)
     failed = latest(client, sid)
     assert failed['status'] == 'FAILED' and failed['canResume']
     assert [s['text'] for s in failed['readySegments']] == ['开场。']

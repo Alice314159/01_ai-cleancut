@@ -8,11 +8,27 @@ import { VoiceSentencePreview } from './VoiceSentencePreview'
 export function ReferenceQualityPanel({ quality }: { quality?: ReferenceQuality | null }) {
   useLocale()
   if (!quality) return null
-  return <section className="voice-check" aria-label={uiText("参考声音检查")}>
+  const passScore = quality.passScore ?? 70
+  const facts = <>{quality.durationSeconds}{uiText("秒 · 声音活跃约")}{quality.activeSeconds}{uiText("秒 · 音量")}{quality.rmsDbfs}{uiText("dBFS · 削波")}{(quality.clippingRatio * 100).toFixed(1)}%{typeof quality.noiseFloorDb === 'number' && <>{uiText(" · 底噪")}{quality.noiseFloorDb}{uiText(" dB")}</>}</>
+  if (typeof quality.score !== 'number') return <section className="voice-check" aria-label={uiText("参考声音检查")}>
     <strong>{uiText("参考声音：")}{quality.level === 'pass' ? uiText("基础检查通过") : quality.level === 'warning' ? uiText("建议试听确认") : uiText("需要重新录制")}</strong>
-    <p>{quality.durationSeconds}{uiText("秒 · 声音活跃约")}{quality.activeSeconds}{uiText("秒 · 音量")}{quality.rmsDbfs}{uiText("dBFS · 削波")}{(quality.clippingRatio * 100).toFixed(1)}%</p>
+    <p>{facts}</p>
     {quality.messages.map(message => <p key={message}>{uiLabel(message)}</p>)}
     <p className="card__hint">{uiLabel(quality.limitations)}</p>
+  </section>
+  const hints = quality.scoreItems?.filter(item => item.hint) ?? []
+  const verdict = quality.level === 'unusable' ? uiText("低于 {0} 分，需要重新录制", [passScore]) : quality.level === 'pass' ? uiText("录音条件良好，可以使用") : uiText("可以使用，按提示改进效果更好")
+  return <section className={`voice-check voice-score voice-score--${quality.level}`} aria-label={uiText("参考声音评分")}>
+    <div className="voice-score__head">
+      <span className="voice-score__value" aria-label={uiText("评分 {0} 分", [quality.score])}>{quality.score}<small>/100</small></span>
+      <div><strong>{verdict}</strong><small>{uiText("需达到 {0} 分才能使用", [passScore])} · {facts}</small></div>
+    </div>
+    {!!quality.scoreItems?.length && <ul className="voice-score__items">{quality.scoreItems.map(item => <li key={item.key} className={item.hint ? 'is-low' : undefined}>
+      <span>{uiText(item.label)}</span><span className="voice-score__bar"><span style={{ width: `${Math.round(item.score / item.max * 100)}%` }}/></span><b>{Math.round(item.score)}/{item.max}</b>
+    </li>)}</ul>}
+    {hints.length > 0 ? <ul className="voice-score__hints">{hints.map(item => <li key={item.key}>{uiText(item.hint ?? '')}</li>)}</ul>
+      : quality.messages.length > 0 && <ul className="voice-score__hints">{quality.messages.map(message => <li key={message}>{uiLabel(message)}</li>)}</ul>}
+    <p className="voice-score__note">{uiLabel(quality.limitations)}</p>
   </section>
 }
 

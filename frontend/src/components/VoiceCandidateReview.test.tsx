@@ -62,6 +62,18 @@ describe('voice candidate review', () => {
     expect(html).not.toContain('基础检查通过')
   })
 
+  it('shows the reference score, the failing items and what to fix', () => {
+    const html = renderToStaticMarkup(<ReferenceQualityPanel quality={{ level: 'unusable', score: 38, passScore: 70, durationSeconds: 12,
+      activeSeconds: 10, rmsDbfs: -22, clippingRatio: 0, noiseFloorDb: -36, limitations: '请试听', messages: ['参考声音评分 38 分，需达到 70 分才能使用。'],
+      scoreItems: [{ key: 'noise', label: '背景安静', score: 1, max: 30, hint: '停顿处底噪约 -36 dB，请在安静房间录音。' },
+        { key: 'clipping', label: '无爆音', score: 10, max: 10, hint: null }] }}/>)
+    expect(html).toContain('38<small>/100</small>')
+    expect(html).toContain('低于 70 分，需要重新录制')
+    expect(html).toContain('停顿处底噪约 -36 dB')
+    expect(html).toContain('class="is-low"')
+    expect(html).toContain('10/10')
+  })
+
   it('shows partial failures separately and does not create a broken audio player for missing audio', () => {
     const verification: VoiceVerification = { status: 'PARTIAL', message: '1 句未能核对', disclaimer: '请试听',
       segments: [{ index: 2, expected: '今天去公园', recognized: '', matches: false, issueCount: 0,

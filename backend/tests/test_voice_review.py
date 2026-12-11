@@ -22,28 +22,54 @@ def pcm(samples, rate=24000):
     return output.getvalue()
 
 
-@pytest.mark.parametrize('samples,level', [
-    (np.zeros(72000), 'unusable'),
-    (np.full(72000, 32767), 'warning'),
-    (np.tile(np.r_[np.full(3000, 5000), np.zeros(1000)], 24), 'pass'),
+def speech(noise, seconds=10):
+    from tests.conftest import speechlike_samples
+    return (speechlike_samples(seconds, noise, sample_rate=24000) * 32767).astype('<i2')
+
+
+@pytest.mark.parametrize('samples,level,message', [
+    (np.zeros(72000), 'unusable', '有效声音不足'),
+    (np.full(72000, 32767), 'unusable', '需达到 70 分'),
+    (speech(0.0003), 'pass', None),
+    (speech(0.005), 'warning', '底噪'),
+    (speech(0.012), 'unusable', '底噪'),
 ])
-def test_reference_acoustic_results(tmp_path, samples, level):
+def test_reference_acoustic_results(tmp_path, samples, level, message):
     path = tmp_path / 'ref.wav'
     path.write_bytes(pcm(samples))
     result = reference_quality.inspect_reference(path)
     assert result['level'] == level
-    assert '不能确认单人' in result['limitations']
-    if level == 'warning':
-        assert result['clippingRatio'] == 1
+    assert '不能确认是否单人' in result['limitations']
+    assert (result['score'] >= 70) == (level != 'unusable')
+    if message:
+        assert message in result['messages'][0]
+    else:
+        assert result['score'] >= 85 and result['messages'] == []
+
+
+def test_reference_score_flags_background_music_and_clipping():
+    music = reference_quality.score_reference(noise_floor_db=-38, contrast_db=18, pause_tonality_db=45,
+                                              active_seconds=12, rms_dbfs=-20, clipping_ratio=0)
+    assert music[0] < 70
+    assert {item['key'] for item in music[1] if item['hint']} == {'noise', 'contrast', 'music'}
+    clean = reference_quality.score_reference(noise_floor_db=-75, contrast_db=48, pause_tonality_db=45,
+                                              active_seconds=12, rms_dbfs=-24, clipping_ratio=0)
+    assert clean[0] == 100 and not any(item['hint'] for item in clean[1])
+    clipped = reference_quality.score_reference(noise_floor_db=-75, contrast_db=48, pause_tonality_db=20,
+                                                active_seconds=12, rms_dbfs=-10, clipping_ratio=.02)
+    assert {item['key'] for item in clipped[1] if item['hint']} == {'clipping', 'level'}
 
 
 def test_silent_reference_rejected_and_saved_reference_can_be_checked(client):
     result = client.post('/api/voice-library', data={'name': '静音', 'options': json.dumps({'model': 'index-tts-2.5'})},
                          files={'file': ('ref.wav', pcm(np.zeros(72000)), 'audio/wav')})
     assert result.status_code == 422 and '有效声音不足' in result.json()['detail']
+    result = client.post('/api/voice-library', data={'name': '嘈杂', 'options': json.dumps({'model': 'index-tts-2.5'})},
+                         files={'file': ('ref.wav', pcm(speech(0.012)), 'audio/wav')})
+    assert result.status_code == 422 and '需达到 70 分' in result.json()['detail']
     result = client.post('/api/voice-library', data={'name': '示例', 'options': json.dumps({'model': 'index-tts-2.5'})},
-                         files={'file': ('ref.wav', pcm(np.full(72000, 4000)), 'audio/wav')})
-    assert result.status_code == 201
+                         files={'file': ('ref.wav', pcm(speech(0.0003)), 'audio/wav')})
+    assert result.status_code == 201 and result.json()['quality']['score'] >= 85
     checked = client.post(f"/api/voice-library/{result.json()['id']}/check")
     assert checked.status_code == 200 and checked.json() == result.json()['quality']
 
@@ -72,7 +98,7 @@ def test_sentence_boundaries_keep_quotes_decimals_and_pauses():
 
 
 @pytest.fixture()
-def candidate(client, configured, clean_webm_file, monkeypatch):
+def candidate(client, configured, reference_webm_file, monkeypatch):
     calls = []
     def speak(text, output):
         calls.append(text)
@@ -83,7 +109,7 @@ def candidate(client, configured, clean_webm_file, monkeypatch):
                         run_tts.generate_script(json.loads(request.read_text()), str(output)))
     sid = client.post('/api/sessions', json={'captureMode': 'script'}).json()['id']
     script = '你好世界。[pause:250ms]今天去公园。\n下次再见。'
-    result = submit(client, sid, clean_webm_file, {'model': 'index-tts-2.5', 'text': script, 'long_form': True})
+    result = submit(client, sid, reference_webm_file, {'model': 'index-tts-2.5', 'text': script, 'long_form': True})
     assert result.status_code == 202, result.text
     job = client.get(f'/api/sessions/{sid}/voice-jobs').json()[0]
     assert job['status'] == 'COMPLETED', job
@@ -307,9 +333,9 @@ def test_recovery_keeps_completed_sentence_results(client, candidate, isolated_b
     assert report['completed'] == 1 and report['total'] == 3
 
 
-def test_regeneration_does_not_match_words_inside_pause_markers(client, candidate, clean_webm_file):
+def test_regeneration_does_not_match_words_inside_pause_markers(client, candidate, reference_webm_file):
     sid, _, calls = candidate
-    result = submit(client, sid, clean_webm_file, {'model': 'index-tts-2.5', 'text': '说明[pause:500ms]500ms', 'long_form': True})
+    result = submit(client, sid, reference_webm_file, {'model': 'index-tts-2.5', 'text': '说明[pause:500ms]500ms', 'long_form': True})
     assert result.status_code == 202
     job = client.get(f'/api/sessions/{sid}/voice-jobs').json()[0]
     assert job['status'] == 'COMPLETED'

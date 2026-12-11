@@ -78,9 +78,9 @@ def test_role_labels_continuations_and_standalone_pauses():
         dialogue_script.plan('\n'.join(f'角色{i}：你好' for i in range(9)))
 
 
-def test_generation_groups_speakers_but_assembles_original_dialogue_order(client, dialogue_engine, clean_webm_file):
+def test_generation_groups_speakers_but_assembles_original_dialogue_order(client, dialogue_engine, reference_webm_file):
     sid = create_workspace(client)
-    assert submit(client, sid, clean_webm_file).status_code == 202
+    assert submit(client, sid, reference_webm_file).status_code == 202
     job = latest(client, sid)
     assert job['status'] == 'COMPLETED', job
     assert len(dialogue_engine) == 2
@@ -96,9 +96,9 @@ def test_generation_groups_speakers_but_assembles_original_dialogue_order(client
     assert client.get(f'/api/sessions/{sid}/voice-jobs').json() == []
 
 
-def test_regenerates_only_one_line_and_preserves_old_audio(client, dialogue_engine, clean_webm_file):
+def test_regenerates_only_one_line_and_preserves_old_audio(client, dialogue_engine, reference_webm_file):
     sid = create_workspace(client)
-    submit(client, sid, clean_webm_file)
+    submit(client, sid, reference_webm_file)
     old = latest(client, sid)
     old_master = audio_bytes(client, sid, old['resultVersionId'])
     old_lines = [audio_bytes(client, sid, line['audioVersionId']) for line in old['options']['segments']]
@@ -115,9 +115,9 @@ def test_regenerates_only_one_line_and_preserves_old_audio(client, dialogue_engi
     assert new['options']['segments'][1]['text'] == '新的欢迎语。'
 
 
-def test_export_stems_are_aligned_and_references_are_not_exported(client, dialogue_engine, clean_webm_file):
+def test_export_stems_are_aligned_and_references_are_not_exported(client, dialogue_engine, reference_webm_file):
     sid = create_workspace(client)
-    submit(client, sid, clean_webm_file)
+    submit(client, sid, reference_webm_file)
     job = latest(client, sid)
     path = f"/api/sessions/{sid}/dialogue-jobs/{job['id']}/export"
     subtitles = client.get(path + '?format=srt').text
@@ -134,16 +134,16 @@ def test_export_stems_are_aligned_and_references_are_not_exported(client, dialog
     assert client.delete(f'/api/sessions/{sid}').status_code == 204
 
 
-def test_requires_confirmed_role_map_and_each_reference(client, dialogue_engine, clean_webm_file):
+def test_requires_confirmed_role_map_and_each_reference(client, dialogue_engine, reference_webm_file):
     sid = create_workspace(client)
-    assert submit(client, sid, clean_webm_file, confirmed=False).status_code == 422
-    assert submit(client, sid, clean_webm_file, roles={'旁白': role()}).status_code == 422
+    assert submit(client, sid, reference_webm_file, confirmed=False).status_code == 422
+    assert submit(client, sid, reference_webm_file, roles={'旁白': role()}).status_code == 422
     assert client.get(f'/api/sessions/{sid}/dialogue-jobs').json() == []
 
 
-def test_failed_local_regeneration_does_not_replace_old_candidate(client, dialogue_engine, clean_webm_file, monkeypatch):
+def test_failed_local_regeneration_does_not_replace_old_candidate(client, dialogue_engine, reference_webm_file, monkeypatch):
     sid = create_workspace(client)
-    submit(client, sid, clean_webm_file)
+    submit(client, sid, reference_webm_file)
     old = latest(client, sid)
     payload = audio_bytes(client, sid, old['resultVersionId'])
     def fail(*args):
@@ -154,12 +154,12 @@ def test_failed_local_regeneration_does_not_replace_old_candidate(client, dialog
     assert audio_bytes(client, sid, old['resultVersionId']) == payload
 
 
-def test_interrupted_dialogue_retains_checkpoints_and_existing_candidates(client, dialogue_engine, clean_webm_file):
+def test_interrupted_dialogue_retains_checkpoints_and_existing_candidates(client, dialogue_engine, reference_webm_file):
     from app import db as db_module
     from app.models import VoiceGenerationJob
     from app.services import dialogue, storage
     sid = create_workspace(client)
-    submit(client, sid, clean_webm_file)
+    submit(client, sid, reference_webm_file)
     completed = latest(client, sid)
     with db_module.SessionLocal() as db:
         job = VoiceGenerationJob(session_id=sid, model='multi-role', options={'kind': 'dialogue'}, status='GENERATING')
@@ -176,8 +176,8 @@ def test_interrupted_dialogue_retains_checkpoints_and_existing_candidates(client
 
 
 def test_saved_role_voices_need_no_uploads(client,dialogue_engine):
-    from tests.test_import import _wav_bytes
-    profile=client.post('/api/voice-library',data={'name':'角色声音','options':json.dumps(role())},files={'file':('ref.wav',_wav_bytes(3.2))})
+    from tests.conftest import reference_wav_bytes
+    profile=client.post('/api/voice-library',data={'name':'角色声音','options':json.dumps(role())},files={'file':('ref.wav',reference_wav_bytes())})
     assert profile.status_code==201
     profile_id=profile.json()['id']
     roles={'旁白':{**role(),'voice_profile_id':profile_id},'老师':{**role('qwen3-tts-base'),'voice_profile_id':profile_id}}

@@ -306,6 +306,8 @@ export interface DialogueJob extends Omit<VoiceJob, 'options'> {
 export interface ReferenceQuality {
   level: 'pass' | 'warning' | 'unusable'; durationSeconds: number; activeSeconds: number
   rmsDbfs: number; clippingRatio: number; messages: string[]; limitations: string
+  score?: number; passScore?: number; noiseFloorDb?: number
+  scoreItems?: { key: string; label: string; score: number; max: number; hint: string | null }[]
 }
 export interface VoiceSegment {
   index: number; text: string; audioVersionId: string; startMs: number; endMs: number

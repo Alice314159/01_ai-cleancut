@@ -10,13 +10,14 @@ import { DocumentImport } from './DocumentImport'
 type SavedVoice = { id: string; name: string; options: RoleVoice; quality?: ReferenceQuality }
 const NEW_VOICE = '__new_voice__'
 
-export function voiceCreateBlockers({hasReference,confirmed,unusable,needsName,hasName,needsText,hasText}:{hasReference:boolean;confirmed:boolean;unusable:boolean;needsName:boolean;hasName:boolean;needsText:boolean;hasText:boolean}) {
-  const blockers:string[]=[]
-  if(!hasReference)blockers.push('录制或上传参考录音')
-  else if(unusable)blockers.push('参考录音质量不可用，请换一段更清晰的录音')
-  if(needsName&&!hasName)blockers.push('填写声音名称')
-  if(needsText&&!hasText)blockers.push('填写参考录音对应文字')
-  if(hasReference&&!confirmed)blockers.push('勾选“我已试听参考片段…”确认框')
+export type VoiceCreateBlocker = { text: string; target: string }
+export function voiceCreateBlockers({hasReference,confirmed,unusable,score,needsName,hasName,needsText,hasText}:{hasReference:boolean;confirmed:boolean;unusable:boolean;score?:number|null;needsName:boolean;hasName:boolean;needsText:boolean;hasText:boolean}):VoiceCreateBlocker[] {
+  const blockers:VoiceCreateBlocker[]=[]
+  if(needsName&&!hasName)blockers.push({text:'填写声音名称',target:'voice-create-name'})
+  if(!hasReference)blockers.push({text:'录制或上传参考录音',target:'voice-create-reference'})
+  else if(unusable)blockers.push({text:typeof score==='number'?`参考声音评分 ${score} 分，需达到 70 分：按评分提示换一段更安静的录音`:'参考录音质量不可用，请换一段更清晰的录音',target:'voice-create-quality'})
+  if(needsText&&!hasText)blockers.push({text:'填写参考录音对应文字',target:'voice-create-text'})
+  if(hasReference&&!unusable&&!confirmed)blockers.push({text:'勾选“我已试听参考片段…”确认框',target:'voice-create-confirm'})
   return blockers
 }
 const LAST_VOICE_KEY = 'cleancut.lastVoiceProfileId'
@@ -46,6 +47,8 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
   useEffect(() => { setReferenceConfirmed(false) }, [newReference, draft.reference_text])
   const [capturing, setCapturing] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [prepared, setPrepared] = useState<{startSeconds:number;endSeconds:number;durationSeconds:number;warnings:string[]}|null>(null)
+  const uploadInput = useRef<HTMLInputElement>(null)
   const [models, setModels] = useState<VoiceModel[]>([])
   const popup = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -78,7 +81,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
     return () => { dialog?.close(); trigger.current?.focus() }
   }, [creating])
   const prepareReference = async (file: File) => {
-    setBusy(true); setCreateError(''); setNewReference(null); setQuality(null); setReferenceConfirmed(false)
+    setBusy(true); setCreateError(''); setPrepared(null); setNewReference(null); setQuality(null); setReferenceConfirmed(false)
     try {
       const form=new FormData();form.append('file',file)
       const response=await fetch(`${API_BASE}/api/voice-library/prepare`,{method:'POST',body:form})
@@ -88,7 +91,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
       setNewReference(new File([bytes],'自动选段.wav',{type:'audio/wav'}))
       setQuality(result.quality ?? null)
       setDraft(old=>({...old,reference_text:result.text || ''}))
-      setCreateError(`已选取 ${result.startSeconds.toFixed(1)}–${result.endSeconds.toFixed(1)} 秒，约 ${result.durationSeconds.toFixed(1)} 秒。${result.warnings.join(' ')}`)
+      setPrepared({startSeconds:result.startSeconds,endSeconds:result.endSeconds,durationSeconds:result.durationSeconds,warnings:result.warnings ?? []})
       setName(current=>current.trim()?current:file.name.replace(/\.[^.]+$/,''))
     } catch(error) {setCreateError(error instanceof Error?error.message:'自动准备失败')}
     finally {setBusy(false)}
@@ -97,11 +100,11 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
   useEffect(()=>{if(!newReference){setReferencePreview('');return}const url=URL.createObjectURL(newReference);setReferencePreview(url);return()=>URL.revokeObjectURL(url)},[newReference])
   const openCreate = () => {
     proposedName.current=createVoiceName(voices.map(voice=>voice.name))
-    setSaveToLibrary(true);setName(proposedName.current); setDraft({ ...settings }); setNewReference(null); setQuality(null); setReferenceConfirmed(false); setCreateError(''); setCreating(true)
+    setSaveToLibrary(true);setName(proposedName.current); setDraft({ ...settings }); setNewReference(null); setQuality(null); setReferenceConfirmed(false); setCreateError(''); setPrepared(null); setCreating(true)
     if(reference)void prepareReference(reference)
   }
   const openRecordForUse = () => {
-    setSaveToLibrary(false);setName('');setDraft({...settings});setNewReference(null);setQuality(null);setReferenceConfirmed(false);setCreateError('');setCreating(true)
+    setSaveToLibrary(false);setName('');setDraft({...settings});setNewReference(null);setQuality(null);setReferenceConfirmed(false);setCreateError('');setPrepared(null);setCreating(true)
   }
   const checked = async (response: Response) => {
     const data = await response.json()
@@ -145,7 +148,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
     finally { setBusy(false) }
   }
   const model = models.find(item => item.id === draft.model)
-  const blockers = voiceCreateBlockers({hasReference:!!newReference,confirmed:referenceConfirmed,unusable:quality?.level==='unusable',needsName:saveToLibrary,hasName:!!name.trim(),needsText:!!model?.referenceText,hasText:!!draft.reference_text.trim()})
+  const blockers = voiceCreateBlockers({hasReference:!!newReference,confirmed:referenceConfirmed,unusable:quality?.level==='unusable',score:quality?.score,needsName:saveToLibrary,hasName:!!name.trim(),needsText:!!model?.referenceText,hasText:!!draft.reference_text.trim()})
   const useRecordingOnce = () => {
     if(!newReference||!referenceConfirmed||quality?.level==='unusable'||busy||capturing|| (!!model?.referenceText&&!draft.reference_text.trim()))return
     onSelect(newReference,draft)
@@ -186,21 +189,32 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
     }}>{uiText("检查所选参考声音")}</button></>}
     {message && <p role="status">{uiLabel(message)}</p>}
     {creating && <dialog ref={popup} className="voice-create-dialog" aria-label={uiText(saveToLibrary?"新建声音":"直接录音")} onCancel={event => { event.preventDefault(); if (!busy && !capturing) setCreating(false) }}>
-      <div className="voice-create-heading"><div><h2>{uiText(saveToLibrary?"新建声音":"直接录音")}</h2><p>{uiText(saveToLibrary?"命名保存后，可在单人配音和多人角色中重复使用。":"录制或上传一段参考声音，处理后仅用于当前配音，不会保存到声音库。")}</p></div><button type="button" className="btn btn--link" disabled={busy || capturing} onClick={() => setCreating(false)} aria-label={uiText("关闭新建声音")}>{uiText("关闭")}</button></div>
-      {saveToLibrary&&<p className="card__hint">{uiText("命名规则：我的声音-日期-当日序号，例如“我的声音-20261116-01”。")}</p>}
       <form className="voice-create-form" onSubmit={event => { event.preventDefault(); void saveNew() }}>
-        {saveToLibrary&&<label>{uiText("声音名称（自动生成，可修改）")}<input autoFocus required maxLength={100} placeholder={uiText("如：我的声音 · 自然口播")} value={name} disabled={busy} onChange={event => setName(event.target.value)}/></label>}
-        <label>{uiText("声音引擎")}<select value={draft.model} disabled={busy || capturing} onChange={event => setDraft(old => ({...old,model:event.target.value,language:event.target.value==='cosyvoice-3'?'auto':'zh',style:'',speed:1,emotion_strength:.6}))}>{models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.configured?uiText("已配置"):uiText("未配置，仍可保存声音")}</option>) : <option value={draft.model}>{draft.model}</option>}</select></label>
-        <fieldset disabled={busy}><legend>{uiText("参考录音 · 3～30 秒")}</legend><ReferenceRecorder disabled={busy} onBusyChange={setCapturing} onUse={file => void prepareReference(file)}/><label>{uiText("上传已有音频（自动选段与识别）")}<input type="file" accept="audio/*" disabled={capturing} onChange={event => {const file=event.target.files?.[0];event.target.value='';if(file)void prepareReference(file)}}/></label>{newReference && <p className="voice-selected">{uiText("✓ 已准备参考片段：")}{newReference.name}</p>}{referencePreview && <audio aria-label={uiText("自动选取参考片段试听")} controls src={referencePreview}/>}</fieldset>
-        <ReferenceQualityPanel quality={quality}/>
-        <label>{uiText("参考录音对应文字")}{model?.referenceText ? uiText("（必填）") : uiText("（可选）")}<textarea rows={4} required={!!model?.referenceText} maxLength={2000} value={draft.reference_text} disabled={busy} placeholder={uiText("只填写这段录音里实际说出的内容")} onChange={event => setDraft(old => ({...old,reference_text:event.target.value}))}/></label>
-        <DocumentImport disabled={busy} maxLength={2000} hasText={!!draft.reference_text} onText={text => setDraft(old => ({...old,reference_text:text}))}/>
-        <label className="voice-confirm"><input type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
+        <div className="voice-create-heading"><div><h2>{uiText(saveToLibrary?"新建声音":"直接录音")}</h2><p>{uiText(saveToLibrary?"命名保存后，可在单人配音和多人角色中重复使用。":"录制或上传一段参考声音，处理后仅用于当前配音，不会保存到声音库。")}</p></div><button type="button" className="btn btn--link" disabled={busy || capturing} onClick={() => setCreating(false)} aria-label={uiText("关闭新建声音")}>{uiText("关闭")}</button></div>
+        <div className="voice-create-grid">
+          {saveToLibrary&&<label>{uiText("声音名称")}<input id="voice-create-name" autoFocus required maxLength={100} placeholder={uiText("如：我的声音 · 自然口播")} title={uiText("命名规则：我的声音-日期-当日序号，例如“我的声音-20261116-01”。")} value={name} disabled={busy} onChange={event => setName(event.target.value)}/></label>}
+          <label>{uiText("声音引擎")}<select value={draft.model} disabled={busy || capturing} onChange={event => setDraft(old => ({...old,model:event.target.value,language:event.target.value==='cosyvoice-3'?'auto':'zh',style:'',speed:1,emotion_strength:.6}))}>{models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.configured?uiText("已配置"):uiText("未配置，仍可保存声音")}</option>) : <option value={draft.model}>{draft.model}</option>}</select></label>
+        </div>
+        <section className="voice-step" id="voice-create-reference" tabIndex={-1}>
+          <h3><span className="voice-step__n">1</span>{uiText("参考录音")}<small>{uiText("6～20 秒安静环境下的单人讲话最佳，评分需达到 70 分")}</small></h3>
+          <div className="voice-step__source"><ReferenceRecorder disabled={busy} onBusyChange={setCapturing} onUse={file => void prepareReference(file)}/><button type="button" className="btn" disabled={busy || capturing} onClick={() => uploadInput.current?.click()}>{uiText("上传音频文件")}</button><input ref={uploadInput} type="file" hidden accept="audio/*" onChange={event => {const file=event.target.files?.[0];event.target.value='';if(file)void prepareReference(file)}}/></div>
+          {busy && !newReference && <p className="voice-step__hint" role="status">{uiText("正在自动选段、识别并评分…")}</p>}
+          {newReference && <div className="voice-reference-ready"><span>{uiText("✓ 已选取参考片段")}{prepared && <> · {prepared.startSeconds.toFixed(1)}–{prepared.endSeconds.toFixed(1)}{uiText("秒（约")}{prepared.durationSeconds.toFixed(1)}{uiText("秒）")}</>}</span>{referencePreview && <audio aria-label={uiText("自动选取参考片段试听")} controls src={referencePreview}/>}</div>}
+          {prepared && prepared.warnings.length>0 && <p className="voice-step__hint">{prepared.warnings.map(item=>uiText(item)).join(' ')}</p>}
+          <div id="voice-create-quality" tabIndex={-1}><ReferenceQualityPanel quality={quality}/></div>
+        </section>
+        <section className="voice-step" id="voice-create-text-step">
+          <h3><span className="voice-step__n">2</span>{uiText("参考文字")}<small>{model?.referenceText ? uiText("（必填）") : uiText("（可选）")}{uiText("只填写这段录音里实际说出的内容")}</small></h3>
+          <textarea id="voice-create-text" aria-label={uiText("参考录音对应文字")} rows={3} required={!!model?.referenceText} maxLength={2000} value={draft.reference_text} disabled={busy} placeholder={uiText("上传或录音后会自动识别，请核对修改")} onChange={event => setDraft(old => ({...old,reference_text:event.target.value}))}/>
+          <DocumentImport disabled={busy} maxLength={2000} hasText={!!draft.reference_text} onText={text => setDraft(old => ({...old,reference_text:text}))}/>
+          <label className="voice-confirm"><input id="voice-create-confirm" type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
+        </section>
         <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-engine-settings__row"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}>{draft.model === 'cosyvoice-3' ? <option value="auto">{uiText("跟随文稿")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
-        <p className="card__hint">{uiText(saveToLibrary?"保存的是参考录音和声音配置；引擎未配置也可先保存，生成时需可用引擎。":"此录音仅用于当前配音；确认录音清晰后可直接使用。")}</p>
-        {createError && <p role="alert">{uiLabel(createError)}</p>}
-        {!busy && !capturing && blockers.length>0 && <div className="voice-create-blockers" role="status"><strong>{uiText(saveToLibrary?"保存前还需：":"使用前还需：")}</strong><ul>{blockers.map(item=><li key={item}>{uiText(item)}</li>)}</ul></div>}
-        <div className="voice-flow-footer"><button type="button" className="btn" disabled={busy || capturing} onClick={() => setCreating(false)}>{uiText("取消")}</button>{saveToLibrary?<button type="submit" className="btn btn--primary" disabled={busy || capturing || blockers.length>0}>{busy?uiText("正在处理，请稍候…"):uiText("保存并使用")}</button>:<button type="button" className="btn btn--primary" disabled={busy || capturing || blockers.length>0} onClick={useRecordingOnce}>{uiText("本次使用录音")}</button>}</div>
+        {createError && <p className="voice-create-error" role="alert">{uiLabel(createError)}</p>}
+        <div className="voice-create-footer">
+          {!busy && !capturing && blockers.length>0 ? <div className="voice-create-blockers" role="status"><strong>{uiText(saveToLibrary?"保存前还需：":"使用前还需：")}</strong>{blockers.map((item,index)=><button type="button" key={item.target} className="voice-create-blocker" onClick={()=>{const target=document.getElementById(item.target);if(!target)return;target.scrollIntoView({behavior:'smooth',block:'center'});target.focus({preventScroll:true});const shown=target.closest('label.voice-confirm')??target;shown.classList.remove('voice-create-flash');void (shown as HTMLElement).offsetWidth;shown.classList.add('voice-create-flash');window.setTimeout(()=>shown.classList.remove('voice-create-flash'),1800)}}>{index+1}. {uiLabel(item.text)}</button>)}</div> : <p className="voice-create-ready">{busy?uiText("正在处理，请稍候…"):uiText(saveToLibrary?"保存的是参考录音和声音配置；引擎未配置也可先保存，生成时需可用引擎。":"此录音仅用于当前配音；确认录音清晰后可直接使用。")}</p>}
+          <div className="voice-create-footer__actions"><button type="button" className="btn" disabled={busy || capturing} onClick={() => setCreating(false)}>{uiText("取消")}</button>{saveToLibrary?<button type="submit" className="btn btn--primary" disabled={busy || capturing || blockers.length>0}>{busy?uiText("正在处理…"):uiText("保存并使用")}</button>:<button type="button" className="btn btn--primary" disabled={busy || capturing || blockers.length>0} onClick={useRecordingOnce}>{uiText("本次使用录音")}</button>}</div>
+        </div>
       </form>
     </dialog>}
   </section>
