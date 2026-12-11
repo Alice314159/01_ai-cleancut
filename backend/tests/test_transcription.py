@@ -298,3 +298,30 @@ def test_transcription_publishes_repetition_hints_and_preserves_rejection(isolat
             if retry == 1:
                 hint.accepted = False
                 db.commit()
+
+
+def test_preview_grows_per_segment_and_clears_on_completion(isolated_backend, source, monkeypatch):
+    seen = []
+
+    class StreamingEngine:
+        def transcribe(self, filename, **kwargs):
+            def segments():
+                yield NS(start=0.0, end=0.4, text='第一句。', words=[NS(start=0.0, end=0.4, word='第一句')])
+                with isolated_backend() as db:
+                    seen.append(db.get(TranscriptionJob, job_id).preview)
+                yield NS(start=0.5, end=0.9, text='第二句。', words=[NS(start=0.5, end=0.9, word='第二句')])
+                with isolated_backend() as db:
+                    seen.append(db.get(TranscriptionJob, job_id).preview)
+            return segments(), NS(language='zh')
+
+    monkeypatch.setattr(transcription, 'get_model', lambda *args: StreamingEngine())
+    monkeypatch.setattr(transcription, 'dependency_available', lambda: True)
+    job_id = job(isolated_backend, source)
+    transcription.run_transcription(job_id)
+    assert seen == [
+        [{'text': '第一句。', 'start_ms': 0, 'end_ms': 400}],
+        [{'text': '第一句。', 'start_ms': 0, 'end_ms': 400}, {'text': '第二句。', 'start_ms': 500, 'end_ms': 900}],
+    ]
+    with isolated_backend() as db:
+        result = db.get(TranscriptionJob, job_id)
+        assert result.status == 'COMPLETED' and result.preview is None

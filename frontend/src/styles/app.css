@@ -2107,3 +2107,22 @@ input, select, textarea, progress { accent-color: var(--primary); }
   .workspace-page .sessions-toolbar__filters input { flex:1 1 100%; width:100%; }
   .workspace-page .sessions-toolbar__filters select { max-width:100%; width:100%; }
 }
+
+/* ─────────────── 实时转写 ─────────────── */
+.live-transcript { margin-top: var(--sp-3); }
+.live-transcript__stages { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.live-transcript__stages li { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 6px; border: 1px solid var(--hairline-soft); border-radius: 999px; color: var(--text-faint); font-size: var(--step-0); background: var(--surface); }
+.live-transcript__dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); font-size: 12px; font-weight: 600; }
+.live-transcript__stages li.is-done { color: var(--sig-committed); }
+.live-transcript__stages li.is-done .live-transcript__dot { background: var(--sig-committed-dim); }
+.live-transcript__stages li.is-current { color: var(--primary); border-color: var(--primary); background: var(--primary-dim); font-weight: 600; }
+.live-transcript__stages li.is-current .live-transcript__dot { background: var(--primary); color: var(--primary-ink); animation: live-pulse 1.6s ease-in-out infinite; }
+.live-transcript__body { line-height: 1.8; }
+.live-transcript__line { display: flex; gap: var(--sp-3); margin: 0 0 6px; padding: 2px 8px; border-radius: 6px; color: var(--text-dim); }
+.live-transcript__line time { flex: none; min-width: 3.2em; color: var(--text-faint); font-family: var(--font-data); font-size: var(--step--1); line-height: 2.2; }
+.live-transcript__line.is-latest { color: var(--text); background: var(--primary-dim); box-shadow: inset 3px 0 0 var(--primary); }
+.live-transcript__caret { display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -0.15em; background: var(--primary); animation: live-blink 1s steps(1) infinite; }
+.live-transcript__waiting { margin: 0; color: var(--text-faint); }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent); } 50% { box-shadow: 0 0 0 5px transparent; } }
+@keyframes live-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .live-transcript__dot, .live-transcript__caret { animation: none !important; } }

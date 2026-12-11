@@ -1,5 +1,6 @@
 import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { TranscriptionProgress } from '../components/TranscriptionProgress'
+import { LiveTranscript } from '../components/LiveTranscript'
 import { useTranscriptAnalysis, PAUSE_THRESHOLD_MS } from '../lib/useTranscriptAnalysis'
 import { VoiceGenerationDialog } from '../components/VoiceGenerationDialog'
 import { EditPreview } from '../components/EditPreview'
@@ -183,7 +184,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : '转写进度读取失败，正在重试')
       }
-      if (!cancelled) timer = window.setTimeout(poll, 1000)
+      if (!cancelled) timer = window.setTimeout(poll, 600)
     }
     timer = window.setTimeout(poll, 300)
     return () => { cancelled = true; window.clearTimeout(timer) }
@@ -605,7 +606,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
             {pendingRepetitions > 0 && <button className="pill-badge pill-badge--warn" onClick={() => goToSection('review-decisions')}>{uiText("疑似重复")}{pendingRepetitions}{uiText("处 · 复核 →")}</button>}
             {suggestionMessage && <p role="status">{uiText(suggestionMessage)}</p>}
             {asrJob && <TranscriptionProgress job={asrJob} durationMs={totalMs} />}
-            {transcript.length === 0 && <p className="card__hint">{asrJob?.status === 'COMPLETED' ? uiText("未识别到可转写的语音。") : uiText("转写完成后，点击起点和终点，或拖过多个词来选择，再点“删除选中文字”。词间停顿也可选择删除。")}</p>}
+            {transcript.length === 0 && !asrRunning && <p className="card__hint">{asrJob?.status === 'COMPLETED' ? uiText("未识别到可转写的语音。") : uiText("转写完成后，点击起点和终点，或拖过多个词来选择，再点“删除选中文字”。词间停顿也可选择删除。")}</p>}
             {transcript.some((token) => !token.jobId) && <p className="card__hint">{uiText("未标记时间的文字来自历史候选，不是语音识别结果。")}</p>}
             {transcript.some((token) => token.jobId) && <details className="transcript-help"><summary>{uiText("选词与剪辑说明")}</summary><p className="card__hint">{uiText("点击一个词确定起点，再点另一词扩展范围；也可直接拖选。手机和电脑操作一致。“‧‧‧0.8s”表示可选的词间停顿。选中后可删除或重录；导出转写仍对应剪辑前录音。")}</p></details>}
             {transcript.length > 0 && <details className="export-menu">
@@ -617,7 +618,8 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
               </div>
             </details>}
 
-            <div className="transcript">
+            {asrRunning && asrJob && <LiveTranscript job={asrJob} />}
+            <div className="transcript" hidden={asrRunning}>
               {transcriptParagraphs.map((paragraph) => <p className="transcript-paragraph" key={paragraph[0].token.id}>{paragraph.map(({ token, index }) => {
                 const prev = transcript[index - 1]
                 const gapMs = prev?.jobId && prev.endMs != null && token.jobId && token.endMs != null

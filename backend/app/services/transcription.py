@@ -97,6 +97,7 @@ def recover_interrupted_jobs() -> None:
     with db_module.SessionLocal() as db:
         db.query(TranscriptionJob).filter(TranscriptionJob.status.in_(ACTIVE_STATUSES)).update({
             TranscriptionJob.status: "FAILED",
+            TranscriptionJob.preview: None,
             TranscriptionJob.error_message: "服务重启中断了转写，请重试。此前成功的文字已保留。",
         }, synchronize_session=False)
         db.commit()
@@ -147,11 +148,18 @@ def run_transcription(job_id: str) -> None:
             # Simplified-Chinese speaker actually typed/said, not a script mismatch bug.
             simplify_chinese = info.language == "zh"
             tokens = []
+            preview = []
             for segment in segments:
-                for word in timed_words(segment, duration_ms):
+                words = list(timed_words(segment, duration_ms))
+                for word in words:
                     if simplify_chinese:
                         word["text"] = to_simplified(word["text"])
                     tokens.append(word)
+                if words and "".join(word["text"] for word in words).strip():
+                    # Show text as it is recognized; the editable transcript is still published atomically.
+                    preview.append({"text": "".join(word["text"] for word in words).strip(),
+                                    "start_ms": words[0]["start_ms"], "end_ms": words[-1]["end_ms"]})
+                    job.preview = list(preview)
                 job.progress = max(job.progress, min(0.99, max(0.0, segment.end * 1000 / max(1, duration_ms))))
                 db.commit()
             # Lock only for final publication; a failed attempt never removes the last successful text.
@@ -176,6 +184,7 @@ def run_transcription(job_id: str) -> None:
             add_candidates(db, session, published, repetitions_only=True)
             job.status = "COMPLETED"
             job.progress = 1.0
+            job.preview = None
             job.detected_language = info.language
             db.commit()
         except Exception as exc:
@@ -183,5 +192,6 @@ def run_transcription(job_id: str) -> None:
             job = db.get(TranscriptionJob, job_id)
             if job is not None:
                 job.status = "FAILED"
+                job.preview = None
                 job.error_message = f"本机转写失败：{str(exc)[:600]}"
                 db.commit()

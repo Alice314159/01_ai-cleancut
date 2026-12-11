@@ -1188,5 +1188,14 @@
   "升序 ↑": "Ascending ↑",
   "降序 ↓": "Descending ↓",
   "展开左侧导航": "Expand sidebar",
-  "折叠左侧导航": "Collapse sidebar"
+  "折叠左侧导航": "Collapse sidebar",
+  "实时转写": "Live transcription",
+  "排队": "Queued",
+  "加载模型": "Load model",
+  "识别语音": "Recognize speech",
+  "完成": "Done",
+  "等待本机处理资源…": "Waiting for local processing…",
+  "正在加载转写模型，首次使用可能需要下载…": "Loading the transcription model; the first run may download it…",
+  "正在识别第一段语音…": "Recognizing the first passage…",
+  "实时预览，识别完成后自动换成可选词剪辑的文字。": "Live preview. When recognition finishes, it is replaced by text you can select and edit."
 }

@@ -251,6 +251,8 @@ export interface TranscriptionJob {
   status: 'QUEUED' | 'LOADING_MODEL' | 'TRANSCRIBING' | 'COMPLETED' | 'FAILED'
   progress: number
   errorMessage: string | null
+  /** Segments recognized so far while the job runs; null once finished. */
+  preview?: { text: string; startMs: number; endMs: number }[] | null
 }
 
 export interface RenderTranscript {

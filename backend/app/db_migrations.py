@@ -36,6 +36,8 @@ def migrate_legacy_schema(engine: Engine) -> None:
     _add_column(engine, "recording_sessions", "original_media", "JSON")
     _add_column(engine, "recording_sessions", "last_edited_at_ns", "BIGINT")
 
+    _add_column(engine, "transcription_jobs", "preview", "JSON")
+
     for column in ("started_at_ns", "finished_at_ns"):
         _add_column(engine, "voice_generation_jobs", column, "BIGINT")
     for column in ("reference_check", "verification"):

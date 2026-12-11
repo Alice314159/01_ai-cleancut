@@ -1,7 +1,7 @@
 import time
 import uuid
 
-from sqlalchemy import BigInteger, Float, ForeignKey, String
+from sqlalchemy import JSON, BigInteger, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -20,3 +20,5 @@ class TranscriptionJob(Base):
     status: Mapped[str] = mapped_column(String, default="QUEUED")
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     error_message: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Read-only segments recognized so far; cleared once the job finishes.
+    preview: Mapped[list | None] = mapped_column(JSON, nullable=True)
