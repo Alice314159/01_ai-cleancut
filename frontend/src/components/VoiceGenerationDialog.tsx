@@ -13,6 +13,8 @@ import { tc } from '../lib/format'
 import type { VoiceJob, VoiceModel } from '../types/api'
 import type { RetakeTarget } from './RetakeDialog'
 
+/** The engine the user picked last; a saved voice keeps its reference but does not switch the engine. */
+const LAST_MODEL_KEY = 'cleancut.voiceModel'
 type VoiceDraft = { text?: string; referenceText?: string; modelId?: string; style?: string; speed?: number; strength?: number; paragraphPause?: number; segmentTarget?:35|65|95; language?: 'auto'|'zh'|'en'; voiceStep?: number; voiceProfileId?: string | null }
 type PlannedPart = { text:string } | { pause_ms:number }
 type PlannedScript = Awaited<ReturnType<typeof api.planVoiceScript>>
@@ -96,7 +98,9 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
   const alive = useRef(true)
   const engineChosen = useRef(false)
   const [models, setModels] = useState<VoiceModel[]>([])
-  const [modelId, setModelId] = useState(() => { try { return draft.modelId ?? localStorage.getItem('cleancut.voiceModel') ?? 'index-tts-2.5' } catch { return 'index-tts-2.5' } })
+  const [modelId, setModelId] = useState(() => { try { return localStorage.getItem(LAST_MODEL_KEY) ?? draft.modelId ?? 'index-tts-2.5' } catch { return draft.modelId ?? 'index-tts-2.5' } })
+  const modelRef = useRef(modelId)
+  modelRef.current = modelId
   const [jobs, setJobs] = useState<VoiceJob[]>([])
   const [text, setText] = useState(draft.text ?? target?.text ?? '')
   const [paragraphPause, setParagraphPause] = useState(draft.paragraphPause ?? 600)
@@ -165,7 +169,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
           const available = catalog.find(item => item.configured)
           if (!engineChosen.current && available) {
             engineChosen.current = true
-            if (!catalog.find(item => item.id === (draft.modelId ?? 'index-tts-2.5'))?.configured) {
+            if (!catalog.find(item => item.id === modelRef.current)?.configured) {
               setModelId(available.id);setLanguage(available.id === 'cosyvoice-3' ? 'auto' : 'zh');setStyle('');setSpeed(1);setStrength(.6)
             }
           }
@@ -181,7 +185,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
     engineChosen.current = true
     setModelId(id); setStyle(''); setSpeed(1); setStrength(.6)
     setNotice('已切换模型，语气和语速已重置。')
-    try { localStorage.setItem('cleancut.voiceModel', id) } catch { /* selection still applies */ }
+    try { localStorage.setItem(LAST_MODEL_KEY, id) } catch { /* selection still applies */ }
   }
   const generate = async () => {
     if (!reference || !model?.configured || busy || running || capturingReference || generationBlocker) return
@@ -226,7 +230,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
     <div className="voice-form voice-form--guided voice-preparation">
       <section className="voice-step-panel" hidden={voiceStep !== 0}>
         <h3>{uiText("1 · 选择声音")}</h3>
-      <VoiceLibrary profileId={voiceProfileId} onBusyChange={setCapturingReference} disabled={busy || running || capturingReference} reference={reference} settings={{model:modelId, reference_text:referenceText, language, style, speed, emotion_strength:strength}} onSelect={(file, settings, profileId) => {setVoiceProfileId(profileId ?? null);switchModel(settings.model);setReference(file);setReferenceText(settings.reference_text);setLanguage(settings.language);setStyle(settings.style);setSpeed(settings.speed);setStrength(settings.emotion_strength)}} />
+      <VoiceLibrary profileId={voiceProfileId} onBusyChange={setCapturingReference} disabled={busy || running || capturingReference} reference={reference} settings={{model:modelId, reference_text:referenceText, language, style, speed, emotion_strength:strength}} onSelect={(file, settings, profileId) => {setVoiceProfileId(profileId ?? null);setReference(file);setReferenceText(settings.reference_text);setLanguage(modelId === 'cosyvoice-3' ? 'auto' : settings.language === 'auto' ? 'zh' : settings.language);setStyle(settings.style);setSpeed(settings.speed);setStrength(settings.emotion_strength)}} />
       <details className="voice-engine-settings"><summary>{uiText("声音引擎 ·")}{model?.name ?? modelId}{model?.configured ? uiText(" · 已配置") : uiText(" · 尚未就绪")}</summary>      <label>{uiText("声音模型")}<select aria-label={uiText("声音模型")} value={modelId} disabled={busy || running} onChange={(event) => switchModel(event.target.value)}>
         {models.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.configured ? uiText("已配置，生成时验证") : uiText("未配置")}</option>)}
       </select></label>

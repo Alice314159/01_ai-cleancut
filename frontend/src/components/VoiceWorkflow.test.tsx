@@ -84,3 +84,13 @@ it('opens an explicit finished-material link at preview and export', () => {
   expect(html).toContain('review-step--export')
   expect(html).toContain('aria-current="step"><b>3</b>')
 })
+
+it('opens with the engine the user picked last rather than the one saved with the draft', () => {
+  fixture.step=1
+  const store=new Map([['cleancut.voiceModel','index-tts-2.5']])
+  vi.stubGlobal('localStorage',{getItem:(key:string)=>store.get(key)??null,setItem:(key:string,value:string)=>{store.set(key,value)},removeItem:(key:string)=>{store.delete(key)}})
+  try {
+    const html=renderToStaticMarkup(<VoiceGenerationDialog sessionId="session1" onClose={()=>{}} onSaved={async()=>{}}/>)
+    expect(html).toContain('声音引擎 ·index-tts-2.5')
+  } finally { vi.unstubAllGlobals() }
+})
