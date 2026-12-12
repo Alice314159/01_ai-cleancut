@@ -7,6 +7,7 @@ import { VoiceDraftBoundary, useVoiceDraftSaving, type LoadedVoiceDraft } from '
 import { VoiceLibrary } from './VoiceLibrary'
 import { DocumentImport } from './DocumentImport'
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
+import { LanguageOptions, languageFor } from './LanguageOptions'
 import { EditPreview } from './EditPreview'
 import { api } from '../lib/api'
 import { tc } from '../lib/format'
@@ -121,7 +122,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
   const [referenceText, setReferenceText] = useState(draft.referenceText ?? '')
   const [voiceProfileId, setVoiceProfileId] = useState<string | null>(draft.voiceProfileId ?? null)
   const [reference, setReference] = useState<File | null>(savedDraft.files.reference ?? null)
-  const [language, setLanguage] = useState<'auto' | 'zh' | 'en'>(draft.language ?? 'zh')
+  const [language, setLanguage] = useState<'auto' | 'zh' | 'en'>(draft.language ?? 'auto')
   const [style, setStyle] = useState(draft.style ?? '')
   const [speed, setSpeed] = useState(draft.speed ?? 1)
   const [strength, setStrength] = useState(draft.strength ?? .6)
@@ -138,7 +139,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
   const persistentFiles = useMemo<Record<string,File>>(()=>reference?{reference}:{} as Record<string,File>,[reference])
   const persistence = useVoiceDraftSaving(sessionId,target?`single-${target.startMs}-${target.endMs}`:'single',savedDraft.revision,persistentState,persistentFiles)
 
-  useEffect(() => { setLanguage((current) => modelId === 'cosyvoice-3' ? 'auto' : current === 'auto' ? 'zh' : current) }, [modelId])
+  useEffect(() => { setLanguage((current) => languageFor(modelId, current)) }, [modelId])
   useEffect(() => {
     try {
       localStorage.setItem(draftKey, JSON.stringify({ text, referenceText, modelId, style, speed, strength, paragraphPause, segmentTarget }))
@@ -170,7 +171,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
           if (!engineChosen.current && available) {
             engineChosen.current = true
             if (!catalog.find(item => item.id === modelRef.current)?.configured) {
-              setModelId(available.id);setLanguage(available.id === 'cosyvoice-3' ? 'auto' : 'zh');setStyle('');setSpeed(1);setStrength(.6)
+              setModelId(available.id);setLanguage((current) => languageFor(available.id, current));setStyle('');setSpeed(1);setStrength(.6)
             }
           }
           setModelId((current) => catalog.some((item) => item.id === current) ? current : catalog[0]?.id ?? current)
@@ -230,7 +231,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
     <div className="voice-form voice-form--guided voice-preparation">
       <section className="voice-step-panel" hidden={voiceStep !== 0}>
         <h3>{uiText("1 · 选择声音")}</h3>
-      <VoiceLibrary profileId={voiceProfileId} onBusyChange={setCapturingReference} disabled={busy || running || capturingReference} reference={reference} settings={{model:modelId, reference_text:referenceText, language, style, speed, emotion_strength:strength}} onSelect={(file, settings, profileId) => {setVoiceProfileId(profileId ?? null);setReference(file);setReferenceText(settings.reference_text);setLanguage(modelId === 'cosyvoice-3' ? 'auto' : settings.language === 'auto' ? 'zh' : settings.language);setStyle(settings.style);setSpeed(settings.speed);setStrength(settings.emotion_strength)}} />
+      <VoiceLibrary profileId={voiceProfileId} onBusyChange={setCapturingReference} disabled={busy || running || capturingReference} reference={reference} settings={{model:modelId, reference_text:referenceText, language, style, speed, emotion_strength:strength}} onSelect={(file, settings, profileId) => {setVoiceProfileId(profileId ?? null);setReference(file);setReferenceText(settings.reference_text);setLanguage(languageFor(modelId, settings.language));setStyle(settings.style);setSpeed(settings.speed);setStrength(settings.emotion_strength)}} />
       <details className="voice-engine-settings"><summary>{uiText("声音引擎 ·")}{model?.name ?? modelId}{model?.configured ? uiText(" · 已配置") : uiText(" · 尚未就绪")}</summary>      <label>{uiText("声音模型")}<select aria-label={uiText("声音模型")} value={modelId} disabled={busy || running} onChange={(event) => switchModel(event.target.value)}>
         {models.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.configured ? uiText("已配置，生成时验证") : uiText("未配置")}</option>)}
       </select></label>
@@ -257,7 +258,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
       <details ref={advanced} className="voice-advanced" hidden={voiceStep !== 1}><summary>{uiText("更多设置：语气、语速与停顿")}</summary><section className="voice-step-panel"><p className="card__hint">{uiText("先使用默认设置即可。语气与语速的可调范围取决于声音引擎。")}</p>
       <label>{uiText("段落间添加静音（毫秒）")}<input aria-label={uiText("段落静音")} type="number" min="0" max="5000" step="100" value={paragraphPause} disabled={busy || running} onChange={(event) => setParagraphPause(Number(event.target.value))} /></label>
       <p className="card__hint">{uiText("换行划分段落。可插入 [停顿:600ms] 或 [pause:0.6s]，标记不会被朗读；精确添加静音，模型自身停顿另计。")}</p>
-      <label>{uiText("配音语言")}<select value={language} disabled={busy || running} onChange={(event) => setLanguage(event.target.value as 'auto' | 'zh' | 'en')}>{modelId === 'cosyvoice-3' ? <option value="auto">{uiText("随文本识别")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>
+      <label>{uiText("配音语言")}<select value={language} disabled={busy || running} onChange={(event) => setLanguage(event.target.value as 'auto' | 'zh' | 'en')}><LanguageOptions model={modelId}/></select></label>
       {model?.style && <label>{uiText("语气描述")}<input aria-label={uiText("语气描述")} placeholder={uiText("如：平静回忆，语气自然")} value={style} disabled={busy || running} maxLength={200} onChange={(event) => setStyle(event.target.value)} /></label>}
       {model?.speed && <label>{uiText("语速")}{speed.toFixed(2)}{uiText("倍")}<input aria-label={uiText("配音语速")} type="range" min="0.5" max="2" step="0.05" value={speed} disabled={busy || running} onChange={(event) => setSpeed(Number(event.target.value))} /></label>}
       {modelId === 'index-tts-2.5' && style && <label>{uiText("情绪强度")}{strength.toFixed(1)}<input aria-label={uiText("情绪强度")} type="range" min="0" max="1" step="0.1" value={strength} disabled={busy || running} onChange={(event) => setStrength(Number(event.target.value))} /></label>}

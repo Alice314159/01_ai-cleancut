@@ -1,4 +1,5 @@
 import { ScriptCleanup } from './ScriptCleanup'
+import { LanguageOptions, languageFor } from './LanguageOptions'
 import { uiLabel, uiText, useLocale } from "../lib/i18n"
 import { UnifiedSentenceReview } from './VoiceCandidateReview'
 import { VoiceJobResults } from './VoiceJobResults'
@@ -11,13 +12,13 @@ import { api } from '../lib/api'
 import type { DialogueJob, DialoguePlan, RoleVoice, VoiceJob, VoiceModel } from '../types/api'
 
 const EXAMPLE = '旁白：第一次走进教室，我有点紧张。\n老师：今天，请大家介绍身边的同学。\n我：[停顿:500ms]等等，不是介绍自己吗？'
-const defaultRole = (): RoleVoice => ({ model: 'index-tts-2.5', reference_text: '', language: 'zh', style: '', speed: 1, emotion_strength: .6 })
+const defaultRole = (): RoleVoice => ({ model: 'index-tts-2.5', reference_text: '', language: 'auto', style: '', speed: 1, emotion_strength: .6 })
 function sanitizeRole(raw: unknown): RoleVoice {
   const value = raw && typeof raw === 'object' ? raw as Partial<RoleVoice> : {}
   const model = ['index-tts-2.5', 'cosyvoice-3', 'qwen3-tts-base'].includes(value.model ?? '') ? value.model! : 'index-tts-2.5'
   const style = model !== 'qwen3-tts-base' && typeof value.style === 'string' ? value.style.slice(0, 200) : ''
   return { model, voice_profile_id: typeof value.voice_profile_id === 'string' ? value.voice_profile_id : null, reference_text: typeof value.reference_text === 'string' ? value.reference_text.slice(0, 2000) : '', style,
-    language: model === 'cosyvoice-3' ? 'auto' : value.language === 'en' ? 'en' : 'zh',
+    language: languageFor(model, value.language),
     speed: model !== 'qwen3-tts-base' && typeof value.speed === 'number' && value.speed >= .5 && value.speed <= 2 ? value.speed : 1,
     emotion_strength: model === 'index-tts-2.5' && style && typeof value.emotion_strength === 'number' && value.emotion_strength >= 0 && value.emotion_strength <= 1 ? value.emotion_strength : .6 }
 }
@@ -161,8 +162,8 @@ function DialogueForm({sessionId,onEditCandidate,savedDraft,showResults=false}:{
           <div className="dialogue-role__status" data-ready={roleReady}>{roleReady?uiText('声音已就绪'):assignedToOther?uiText('此声音已分配给 {0}',[roleProfileOwner]):!model?.configured&&role.voice_profile_id?uiText('引擎未配置'):uiText('待选择声音')}</div>
           <VoiceLibrary compact profileId={assignedToOther?null:roleProfileId} disabledProfileIds={blockedProfileIds} preferenceKey={`cleancut.lastVoiceProfileId:dialogue:${name}`} onBusyChange={setCapturingReference} disabled={busy || running || capturingReference} reference={files[name]} settings={role} onSelect={(file, settings, profileId) => {setConfirmed(false);setFiles(old=>({...old,[name]:file}));patchRole(name,{...settings,voice_profile_id:profileId ?? null})}} />
           {files[name] && <p className="voice-selected">✓ {files[name].name}{uiText("· 已分配")}</p>}
-          <details className="dialogue-role__settings"><summary>{uiText('声音参数')}<span>{role.language==='auto'?uiText('随文本识别'):uiText(role.language==='zh'?'中文':'英文')} · {uiText('语速')}{role.speed.toFixed(2)}{uiText('倍')}</span></summary><div className="dialogue-role__settings-grid">
-            <label>{uiText("语言")}<select value={role.language} onChange={(e) => patchRole(name, { language: e.target.value as RoleVoice['language'] })}>{role.model === 'cosyvoice-3' ? <option value="auto">{uiText("随文本识别")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>
+          <details className="dialogue-role__settings"><summary>{uiText('声音参数')}<span>{role.language==='auto'?uiText('自动识别中英文'):uiText(role.language==='zh'?'中文':'英文')} · {uiText('语速')}{role.speed.toFixed(2)}{uiText('倍')}</span></summary><div className="dialogue-role__settings-grid">
+            <label>{uiText("语言")}<select value={role.language} onChange={(e) => patchRole(name, { language: e.target.value as RoleVoice['language'] })}><LanguageOptions model={role.model}/></select></label>
             {model?.style && <label>{uiText("角色语气")}<input maxLength={200} value={role.style} placeholder={uiText('可选')} onChange={(e) => patchRole(name, { style: e.target.value, emotion_strength: e.target.value.trim() ? role.emotion_strength : .6 })} /></label>}
             {model?.speed && <label className="dialogue-role__speed">{uiText("语速")}{role.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" value={role.speed} onChange={(e) => patchRole(name, { speed: Number(e.target.value) })} /></label>}
             {role.model === 'index-tts-2.5' && role.style.trim() && <label className="dialogue-role__speed">{uiText("情绪强度")}<input type="range" min="0" max="1" step="0.1" value={role.emotion_strength} onChange={(e) => patchRole(name, { emotion_strength: Number(e.target.value) })} /></label>}

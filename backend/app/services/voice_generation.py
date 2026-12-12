@@ -78,9 +78,7 @@ def models():
 def validate_options(options):
     item, settings, configured = model_config(options.model)
     if item['env'] == 'COSY' and options.language != 'auto':
-        raise ValueError('此适配器由文本识别语言，请选择自动识别')
-    if item['env'] == 'INDEX' and options.language == 'auto':
-        raise ValueError('此适配器需要明确选择中文或英文')
+        raise ValueError('此模型由文本自动识别语言，请选择“自动识别中英文”')
     if item['env'] == 'INDEX' and not options.style.strip() and options.emotion_strength != 0.6:
         raise ValueError('请先填写语气描述，再调整情绪强度')
     if options.style.strip() and not item['style']:

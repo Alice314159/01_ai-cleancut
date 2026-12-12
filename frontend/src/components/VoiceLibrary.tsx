@@ -6,6 +6,7 @@ import { api, API_BASE } from '../lib/api'
 import type { RoleVoice, VoiceModel, ReferenceQuality } from '../types/api'
 import { ReferenceRecorder } from './ReferenceRecorder'
 import { DocumentImport } from './DocumentImport'
+import { LanguageOptions, languageFor } from './LanguageOptions'
 
 type SavedVoice = { id: string; name: string; options: RoleVoice; quality?: ReferenceQuality }
 const NEW_VOICE = '__new_voice__'
@@ -75,7 +76,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
       setDraft(current => {
         if(catalog.find(item=>item.id===current.model)?.configured)return current
         const available=catalog.find(item=>item.configured)
-        return available ? {...current,model:available.id,language:available.id==='cosyvoice-3'?'auto':'zh',style:'',speed:1,emotion_strength:.6} : current
+        return available ? {...current,model:available.id,language:languageFor(available.id,current.language),style:'',speed:1,emotion_strength:.6} : current
       })
     }).catch(() => setCreateError('引擎列表加载失败，可稍后重试。'))
     return () => { dialog?.close(); trigger.current?.focus() }
@@ -193,7 +194,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
         <div className="voice-create-heading"><div><h2>{uiText(saveToLibrary?"新建声音":"直接录音")}</h2><p>{uiText(saveToLibrary?"命名保存后，可在单人配音和多人角色中重复使用。":"录制或上传一段参考声音，处理后仅用于当前配音，不会保存到声音库。")}</p></div><button type="button" className="btn btn--link" disabled={busy || capturing} onClick={() => setCreating(false)} aria-label={uiText("关闭新建声音")}>{uiText("关闭")}</button></div>
         <div className="voice-create-grid">
           {saveToLibrary&&<label>{uiText("声音名称")}<input id="voice-create-name" autoFocus required maxLength={100} placeholder={uiText("如：我的声音 · 自然口播")} title={uiText("命名规则：我的声音-日期-当日序号，例如“我的声音-20261116-01”。")} value={name} disabled={busy} onChange={event => setName(event.target.value)}/></label>}
-          <label>{uiText("声音引擎")}<select value={draft.model} disabled={busy || capturing} onChange={event => setDraft(old => ({...old,model:event.target.value,language:event.target.value==='cosyvoice-3'?'auto':'zh',style:'',speed:1,emotion_strength:.6}))}>{models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.configured?uiText("已配置"):uiText("未配置，仍可保存声音")}</option>) : <option value={draft.model}>{draft.model}</option>}</select></label>
+          <label>{uiText("声音引擎")}<select value={draft.model} disabled={busy || capturing} onChange={event => setDraft(old => ({...old,model:event.target.value,language:languageFor(event.target.value,old.language),style:'',speed:1,emotion_strength:.6}))}>{models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.configured?uiText("已配置"):uiText("未配置，仍可保存声音")}</option>) : <option value={draft.model}>{draft.model}</option>}</select></label>
         </div>
         <section className="voice-step" id="voice-create-reference" tabIndex={-1}>
           <h3><span className="voice-step__n">1</span>{uiText("参考录音")}<small>{uiText("6～20 秒安静环境下的单人讲话最佳，评分需达到 70 分")}</small></h3>
@@ -209,7 +210,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
           <DocumentImport disabled={busy} maxLength={2000} hasText={!!draft.reference_text} onText={text => setDraft(old => ({...old,reference_text:text}))}/>
           <label className="voice-confirm"><input id="voice-create-confirm" type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
         </section>
-        <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-engine-settings__row"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}>{draft.model === 'cosyvoice-3' ? <option value="auto">{uiText("跟随文稿")}</option> : <><option value="zh">{uiText("中文")}</option><option value="en">{uiText("英文")}</option></>}</select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
+        <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-engine-settings__row"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}><LanguageOptions model={draft.model}/></select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
         {createError && <p className="voice-create-error" role="alert">{uiLabel(createError)}</p>}
         <div className="voice-create-footer">
           {!busy && !capturing && blockers.length>0 ? <div className="voice-create-blockers" role="status"><strong>{uiText(saveToLibrary?"保存前还需：":"使用前还需：")}</strong>{blockers.map((item,index)=><button type="button" key={item.target} className="voice-create-blocker" onClick={()=>{const target=document.getElementById(item.target);if(!target)return;target.scrollIntoView({behavior:'smooth',block:'center'});target.focus({preventScroll:true});const shown=target.closest('label.voice-confirm')??target;shown.classList.remove('voice-create-flash');void (shown as HTMLElement).offsetWidth;shown.classList.add('voice-create-flash');window.setTimeout(()=>shown.classList.remove('voice-create-flash'),1800)}}>{index+1}. {uiLabel(item.text)}</button>)}</div> : <p className="voice-create-ready">{busy?uiText("正在处理，请稍候…"):uiText(saveToLibrary?"保存的是参考录音和声音配置；引擎未配置也可先保存，生成时需可用引擎。":"此录音仅用于当前配音；确认录音清晰后可直接使用。")}</p>}

@@ -100,3 +100,13 @@ def test_engine_receives_speakable_text(fake_runtime, monkeypatch):
     run_tts.generate(dict(request('qwen3-tts-base'), text='🎧 欢迎回来'), '/output.wav')
     assert seen == ['欢迎回来']
 
+
+
+@pytest.mark.parametrize('text,language', [
+    ('In the heart of eastern China, there is a place.', 'en'),
+    ('我们得像蚂蚁搬家一样，一点一点往家里凑。', 'zh'),
+    ('今天用 Python 写了一个 demo。', 'zh'),
+    ('12345，。', 'zh'),
+])
+def test_auto_language_detection(text, language):
+    assert run_tts.detect_language(text) == language

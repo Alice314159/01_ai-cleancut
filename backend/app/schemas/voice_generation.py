@@ -25,7 +25,7 @@ class VoiceOptions(CamelModel):
     segment_plan: list[VoiceScriptPart] | None = None
     voice_profile_id: str | None = Field(default=None, max_length=100)
     reference_text: str = Field(default='', max_length=2000)
-    language: Literal['auto', 'zh', 'en'] = 'zh'
+    language: Literal['auto', 'zh', 'en'] = 'auto'
     style: str = Field(default='', max_length=200)
     speed: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
     emotion_strength: float = Field(default=0.6, ge=0, le=1, allow_inf_nan=False)

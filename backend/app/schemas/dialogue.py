@@ -9,7 +9,7 @@ class RoleVoice(CamelModel):
     model: Literal['index-tts-2.5', 'cosyvoice-3', 'qwen3-tts-base']
     voice_profile_id: str | None = Field(default=None, max_length=100)
     reference_text: str = Field(default='', max_length=2000)
-    language: Literal['auto', 'zh', 'en'] = 'zh'
+    language: Literal['auto', 'zh', 'en'] = 'auto'
     style: str = Field(default='', max_length=200)
     speed: float = Field(default=1, ge=.5, le=2, allow_inf_nan=False)
     emotion_strength: float = Field(default=.6, ge=0, le=1, allow_inf_nan=False)

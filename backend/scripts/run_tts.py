@@ -72,6 +72,13 @@ def start_lifetime_guard(request):
     threading.Thread(target=watch, daemon=True).start()
 
 
+def detect_language(text):
+    """'en' when Latin letters clearly dominate, otherwise 'zh' (Chinese with English words stays Chinese)."""
+    cjk = sum(1 for char in text if '\u3400' <= char <= '\u9fff' or '\uf900' <= char <= '\ufaff')
+    latin = sum(1 for char in text if char.isascii() and char.isalpha())
+    return 'en' if latin > 2 * cjk else 'zh'
+
+
 def speakable(text):
     """Drop emoji and other pictographs that speech models cannot read; they tend to come out as noise."""
     import unicodedata
@@ -124,7 +131,8 @@ def _load_engine(request):
         model = IndexTTS2(cfg_path=str(Path(model_dir) / 'config.yaml'), model_dir=model_dir,
                           use_bf16=torch.cuda.is_available(), use_qwen_emo=bool(style))
         def speak(text, output):
-            kwargs = dict(spk_audio_prompt=reference, text=text, lang=request['language'].upper(),
+            lang = detect_language(text) if request['language'] == 'auto' else request['language']
+            kwargs = dict(spk_audio_prompt=reference, text=text, lang=lang.upper(),
                           output_path=output, duration_factor=1 / speed, use_random=False)
             if style:
                 kwargs.update(use_emo_text=True, emo_text=style, emo_alpha=request['emotion_strength'])

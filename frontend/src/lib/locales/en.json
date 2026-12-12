@@ -1520,5 +1520,7 @@
   "整体音量约 {0} dBFS，偏低，请靠近麦克风或提高增益。": "Overall level is about {0} dBFS, too quiet. Move closer or raise the gain.",
   "整体音量约 {0} dBFS，偏高，请降低录音增益。": "Overall level is about {0} dBFS, too hot. Lower the recording gain.",
   "削波约 {0}%，请降低录音增益后重录。": "About {0}% clipping. Lower the gain and record again.",
-  "评分只衡量录音条件（底噪、背景音乐、音量、时长、削波），不能确认是否单人讲话或文字准确，请试听并核对参考文字。": "The score measures recording conditions only (noise, background music, level, length, clipping). It cannot confirm a single speaker or accurate text; listen and check the reference text."
+  "评分只衡量录音条件（底噪、背景音乐、音量、时长、削波），不能确认是否单人讲话或文字准确，请试听并核对参考文字。": "The score measures recording conditions only (noise, background music, level, length, clipping). It cannot confirm a single speaker or accurate text; listen and check the reference text.",
+  "自动识别中英文": "Auto-detect Chinese/English",
+  "此模型由文本自动识别语言，请选择“自动识别中英文”": "This engine detects the language from the text; choose Auto-detect Chinese/English"
 }
