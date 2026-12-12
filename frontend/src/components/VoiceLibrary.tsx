@@ -149,6 +149,7 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
     finally { setBusy(false) }
   }
   const model = models.find(item => item.id === draft.model)
+  const missing = (target: string) => blockers.some(item => item.target === target) ? 'is-missing' : undefined
   const blockers = voiceCreateBlockers({hasReference:!!newReference,confirmed:referenceConfirmed,unusable:quality?.level==='unusable',score:quality?.score,needsName:saveToLibrary,hasName:!!name.trim(),needsText:!!model?.referenceText,hasText:!!draft.reference_text.trim()})
   const useRecordingOnce = () => {
     if(!newReference||!referenceConfirmed||quality?.level==='unusable'||busy||capturing|| (!!model?.referenceText&&!draft.reference_text.trim()))return
@@ -193,22 +194,22 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
       <form className="voice-create-form" onSubmit={event => { event.preventDefault(); void saveNew() }}>
         <div className="voice-create-heading"><div><h2>{uiText(saveToLibrary?"新建声音":"直接录音")}</h2><p>{uiText(saveToLibrary?"命名保存后，可在单人配音和多人角色中重复使用。":"录制或上传一段参考声音，处理后仅用于当前配音，不会保存到声音库。")}</p></div><button type="button" className="btn btn--link" disabled={busy || capturing} onClick={() => setCreating(false)} aria-label={uiText("关闭新建声音")}>{uiText("关闭")}</button></div>
         <div className="voice-create-grid">
-          {saveToLibrary&&<label>{uiText("声音名称")}<input id="voice-create-name" autoFocus required maxLength={100} placeholder={uiText("如：我的声音 · 自然口播")} title={uiText("命名规则：我的声音-日期-当日序号，例如“我的声音-20261116-01”。")} value={name} disabled={busy} onChange={event => setName(event.target.value)}/></label>}
+          {saveToLibrary&&<label>{uiText("声音名称")}<input id="voice-create-name" className={missing('voice-create-name')} aria-invalid={!!missing('voice-create-name')} autoFocus required maxLength={100} placeholder={uiText("如：我的声音 · 自然口播")} title={uiText("命名规则：我的声音-日期-当日序号，例如“我的声音-20261116-01”。")} value={name} disabled={busy} onChange={event => setName(event.target.value)}/></label>}
           <label>{uiText("声音引擎")}<select value={draft.model} disabled={busy || capturing} onChange={event => setDraft(old => ({...old,model:event.target.value,language:languageFor(event.target.value,old.language),style:'',speed:1,emotion_strength:.6}))}>{models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.configured?uiText("已配置"):uiText("未配置，仍可保存声音")}</option>) : <option value={draft.model}>{draft.model}</option>}</select></label>
         </div>
-        <section className="voice-step" id="voice-create-reference" tabIndex={-1}>
+        <section className={`voice-step ${missing('voice-create-reference') ?? ''}`} id="voice-create-reference" tabIndex={-1}>
           <h3><span className="voice-step__n">1</span>{uiText("参考录音")}<small>{uiText("6～20 秒安静环境下的单人讲话最佳，评分需达到 70 分")}</small></h3>
           <div className="voice-step__source"><ReferenceRecorder disabled={busy} onBusyChange={setCapturing} onUse={file => void prepareReference(file)}/><button type="button" className="btn" disabled={busy || capturing} onClick={() => uploadInput.current?.click()}>{uiText("上传音频文件")}</button><input ref={uploadInput} type="file" hidden accept="audio/*" onChange={event => {const file=event.target.files?.[0];event.target.value='';if(file)void prepareReference(file)}}/></div>
           {busy && !newReference && <p className="voice-step__hint" role="status">{uiText("正在自动选段、识别并评分…")}</p>}
           {newReference && <div className="voice-reference-ready"><span>{uiText("✓ 已选取参考片段")}{prepared && <> · {prepared.startSeconds.toFixed(1)}–{prepared.endSeconds.toFixed(1)}{uiText("秒（约")}{prepared.durationSeconds.toFixed(1)}{uiText("秒）")}</>}</span>{referencePreview && <audio aria-label={uiText("自动选取参考片段试听")} controls src={referencePreview}/>}</div>}
           {prepared && prepared.warnings.length>0 && <p className="voice-step__hint">{prepared.warnings.map(item=>uiText(item)).join(' ')}</p>}
-          <div id="voice-create-quality" tabIndex={-1}><ReferenceQualityPanel quality={quality}/></div>
+          <div id="voice-create-quality" className={missing('voice-create-quality')} tabIndex={-1}><ReferenceQualityPanel quality={quality}/></div>
         </section>
         <section className="voice-step" id="voice-create-text-step">
           <h3><span className="voice-step__n">2</span>{uiText("参考文字")}<small>{model?.referenceText ? uiText("（必填）") : uiText("（可选）")}{uiText("只填写这段录音里实际说出的内容")}</small></h3>
-          <textarea id="voice-create-text" aria-label={uiText("参考录音对应文字")} rows={3} required={!!model?.referenceText} maxLength={2000} value={draft.reference_text} disabled={busy} placeholder={uiText("上传或录音后会自动识别，请核对修改")} onChange={event => setDraft(old => ({...old,reference_text:event.target.value}))}/>
+          <textarea id="voice-create-text" className={missing('voice-create-text')} aria-invalid={!!missing('voice-create-text')} aria-label={uiText("参考录音对应文字")} rows={3} required={!!model?.referenceText} maxLength={2000} value={draft.reference_text} disabled={busy} placeholder={uiText("上传或录音后会自动识别，请核对修改")} onChange={event => setDraft(old => ({...old,reference_text:event.target.value}))}/>
           <DocumentImport disabled={busy} maxLength={2000} hasText={!!draft.reference_text} onText={text => setDraft(old => ({...old,reference_text:text}))}/>
-          <label className="voice-confirm"><input id="voice-create-confirm" type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
+          <label className={`voice-confirm ${missing('voice-create-confirm') ?? ''}`}><input id="voice-create-confirm" type="checkbox" checked={referenceConfirmed} disabled={busy || !newReference} onChange={event => setReferenceConfirmed(event.target.checked)}/><span>{uiText("我已试听参考片段，确认是清晰的单人讲话，并核对了参考文字")}</span></label>
         </section>
         <details className="voice-engine-settings"><summary>{uiText("默认朗读参数（可选）")}</summary><div className="voice-engine-settings__row"><label>{uiText("语言")}<select disabled={busy} value={draft.language} onChange={event => setDraft(old => ({...old,language:event.target.value as RoleVoice['language']}))}><LanguageOptions model={draft.model}/></select></label>{model?.style && <label>{uiText("默认语气")}<input maxLength={200} disabled={busy} value={draft.style} onChange={event => setDraft(old => ({...old,style:event.target.value}))}/></label>}{model?.speed && <label>{uiText("默认语速")}{draft.speed.toFixed(2)}{uiText("倍")}<input type="range" min="0.5" max="2" step="0.05" disabled={busy} value={draft.speed} onChange={event => setDraft(old => ({...old,speed:Number(event.target.value)}))}/></label>}</div></details>
         {createError && <p className="voice-create-error" role="alert">{uiLabel(createError)}</p>}
