@@ -17,19 +17,22 @@ export function ReferenceQualityPanel({ quality }: { quality?: ReferenceQuality 
     <p className="card__hint">{uiLabel(quality.limitations)}</p>
   </section>
   const hints = quality.scoreItems?.filter(item => item.hint) ?? []
+  const breakdown = <ScoreBreakdown items={quality.scoreItems ?? []}/>
   const verdict = quality.level === 'unusable' ? uiText("低于 {0} 分，需要重新录制", [passScore]) : quality.level === 'pass' ? uiText("录音条件良好，可以使用") : uiText("可以使用，按提示改进效果更好")
   return <section className={`voice-check voice-score voice-score--${quality.level}`} aria-label={uiText("参考声音评分")}>
     <div className="voice-score__head">
       <span className="voice-score__value" aria-label={uiText("评分 {0} 分", [quality.score])}>{quality.score}<small>/100</small></span>
-      <div><strong>{verdict}</strong><small>{uiText("需达到 {0} 分才能使用", [passScore])} · {facts}</small></div>
+      <div><strong>{verdict}<span className="voice-score__info" title={uiText(quality.limitations)} aria-label={uiText(quality.limitations)}>ⓘ</span></strong><small>{uiText("需达到 {0} 分才能使用", [passScore])} · {facts}</small></div>
     </div>
-    {!!quality.scoreItems?.length && <ul className="voice-score__items">{quality.scoreItems.map(item => <li key={item.key} className={item.hint ? 'is-low' : undefined}>
-      <span>{uiText(item.label)}</span><span className="voice-score__bar"><span style={{ width: `${Math.round(item.score / item.max * 100)}%` }}/></span><b>{Math.round(item.score)}/{item.max}</b>
-    </li>)}</ul>}
+    {!!quality.scoreItems?.length && (hints.length > 0 || quality.level === 'unusable' ? breakdown : <details className="voice-score__details"><summary>{uiText("查看评分明细")}</summary>{breakdown}</details>)}
     {hints.length > 0 ? <ul className="voice-score__hints">{hints.map(item => <li key={item.key}>{uiText(item.hint ?? '')}</li>)}</ul>
       : quality.messages.length > 0 && <ul className="voice-score__hints">{quality.messages.map(message => <li key={message}>{uiLabel(message)}</li>)}</ul>}
-    <p className="voice-score__note">{uiLabel(quality.limitations)}</p>
   </section>
+}
+function ScoreBreakdown({ items }: { items: NonNullable<ReferenceQuality['scoreItems']> }) {
+  return <ul className="voice-score__items">{items.map(item => <li key={item.key} className={item.hint ? 'is-low' : undefined}>
+      <span>{uiText(item.label)}</span><span className="voice-score__bar"><span style={{ width: `${Math.round(item.score / item.max * 100)}%` }}/></span><b>{Math.round(item.score)}/{item.max}</b>
+    </li>)}</ul>
 }
 
 type CheckLine = NonNullable<VoiceVerification['segments']>[number]
