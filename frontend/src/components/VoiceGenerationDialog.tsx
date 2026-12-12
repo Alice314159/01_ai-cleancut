@@ -7,7 +7,7 @@ import { VoiceDraftBoundary, useVoiceDraftSaving, type LoadedVoiceDraft } from '
 import { VoiceLibrary } from './VoiceLibrary'
 import { DocumentImport } from './DocumentImport'
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
-import { LanguageOptions, languageFor } from './LanguageOptions'
+import { languageFor } from './LanguageOptions'
 import { EditPreview } from './EditPreview'
 import { api } from '../lib/api'
 import { tc } from '../lib/format'
@@ -128,6 +128,17 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
   const [strength, setStrength] = useState(draft.strength ?? .6)
   const [voiceStep, setVoiceStep] = useState(showResults || draft.voiceStep === 3 ? 3 : draft.voiceStep === 1 ? 1 : 0)
   const advanced = useRef<HTMLDetailsElement>(null)
+  const scriptInput = useRef<HTMLTextAreaElement>(null)
+  const scriptCursor = useRef<number|null>(null)
+  /** Insert a pause marker at the script cursor (or at the end) and keep the cursor after it. */
+  const insertPause = (value: string) => {
+    const marker = `[停顿:${value}]`
+    const input = scriptInput.current
+    const at = Math.min(scriptCursor.current ?? text.length, text.length)
+    const next = (text.slice(0, at) + marker + text.slice(at)).slice(0, target ? 500 : 8000)
+    setText(next); scriptCursor.current = at + marker.length
+    window.requestAnimationFrame(() => { input?.focus(); input?.setSelectionRange(at + marker.length, at + marker.length) })
+  }
   const initialJobsLoaded = useRef(false)
   const userNavigated = useRef(false)
   const navigateStep = (step: number) => { userNavigated.current = true; setVoiceStep(step) }
@@ -242,7 +253,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
       {!reference && <p className="card__hint">{uiText("从下拉框选择已有声音会自动应用；没有合适的声音时点击“新建声音”。")}</p>}
       </section>
       <section className="voice-step-panel" hidden={voiceStep !== 1}><h3>{uiText("2 · 准备文稿与分段")}</h3>
-      <label>{uiText("需要说出的文字（最多")}{target ? 500 : 8000}{uiText("字符）")}<textarea aria-label={uiText("需要说出的文字")} value={text} disabled={busy || running} maxLength={target ? 500 : 8000} onChange={(event) => setText(event.target.value)} /></label>
+      <label>{uiText("需要说出的文字（最多")}{target ? 500 : 8000}{uiText("字符）")}<textarea ref={scriptInput} onSelect={event => { scriptCursor.current = event.currentTarget.selectionStart }} aria-label={uiText("需要说出的文字")} value={text} disabled={busy || running} maxLength={target ? 500 : 8000} onChange={(event) => setText(event.target.value)} /></label>
       <DocumentImport disabled={busy || running} maxLength={target ? 500 : 8000} hasText={!!text} onText={setText} />
       <ScriptCleanup text={text} onChange={setText} disabled={busy || running}/>
       {!target && modelId === 'qwen3-tts-base' && <label className="segment-target-control">{uiText('Qwen3-TTS 单段长度')}
@@ -255,14 +266,44 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
       {plan && <div className="voice-plan-summary"><strong>{uiText('预计 {0} 段',[plan.totalSegments])}</strong>{modelId==='qwen3-tts-base'&&!target&&<span>{uiText('目标每段 {0} · 硬上限 120',[segmentTarget])}</span>}<span>{uiText('添加静音')}{(plan.pauseMs / 1000).toFixed(1)}{uiText('秒')}</span><details><summary>{uiText('预览并调整分段')}</summary><ol>{plan.parts.map((_, index) => <PlannedSegment key={`${index}-${'text'in plan.parts[index]?plan.parts[index].text:plan.parts[index].pause_ms}`} parts={plan.parts} index={index} maxUnits={modelId==='qwen3-tts-base'?120:Number.MAX_SAFE_INTEGER} onChange={changePlanParts}/>)}</ol></details></div>}
       <p className="voice-character-count">{text.length} / {target ? 500 : 8000}{uiText("字符")}</p>
       </section>
-      <details ref={advanced} className="voice-advanced" hidden={voiceStep !== 1}><summary>{uiText("更多设置：语气、语速与停顿")}</summary><section className="voice-step-panel"><p className="card__hint">{uiText("先使用默认设置即可。语气与语速的可调范围取决于声音引擎。")}</p>
-      <label>{uiText("段落间添加静音（毫秒）")}<input aria-label={uiText("段落静音")} type="number" min="0" max="5000" step="100" value={paragraphPause} disabled={busy || running} onChange={(event) => setParagraphPause(Number(event.target.value))} /></label>
-      <p className="card__hint">{uiText("换行划分段落。可插入 [停顿:600ms] 或 [pause:0.6s]，标记不会被朗读；精确添加静音，模型自身停顿另计。")}</p>
-      <label>{uiText("配音语言")}<select value={language} disabled={busy || running} onChange={(event) => setLanguage(event.target.value as 'auto' | 'zh' | 'en')}><LanguageOptions model={modelId}/></select></label>
-      {model?.style && <label>{uiText("语气描述")}<input aria-label={uiText("语气描述")} placeholder={uiText("如：平静回忆，语气自然")} value={style} disabled={busy || running} maxLength={200} onChange={(event) => setStyle(event.target.value)} /></label>}
-      {model?.speed && <label>{uiText("语速")}{speed.toFixed(2)}{uiText("倍")}<input aria-label={uiText("配音语速")} type="range" min="0.5" max="2" step="0.05" value={speed} disabled={busy || running} onChange={(event) => setSpeed(Number(event.target.value))} /></label>}
-      {modelId === 'index-tts-2.5' && style && <label>{uiText("情绪强度")}{strength.toFixed(1)}<input aria-label={uiText("情绪强度")} type="range" min="0" max="1" step="0.1" value={strength} disabled={busy || running} onChange={(event) => setStrength(Number(event.target.value))} /></label>}
-      </section></details>
+      <details ref={advanced} className="voice-advanced" hidden={voiceStep !== 1}>
+        <summary>{uiText("更多设置")}<span className="voice-advanced__summary">{uiText("段落静音 {0}ms",[paragraphPause])} · {uiText(language==='auto'?'自动识别中英文':language==='zh'?'中文':'英文')}{model?.speed && <> · {uiText("语速 {0} 倍",[speed.toFixed(2)])}</>}{style.trim() && <> · {uiText("语气已设置")}</>}</span></summary>
+        <div className="voice-advanced__body">
+          <p className="voice-advanced__intro">{uiText("默认参数适用于大多数口播，可按需微调停顿、语言与语速。")}</p>
+          <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("段落静音")}</span>
+            <div className="voice-advanced__controls">
+              <label className="voice-advanced__number"><input aria-label={uiText("段落静音")} type="number" min="0" max="5000" step="100" value={paragraphPause} disabled={busy || running} onChange={(event) => setParagraphPause(Number(event.target.value))} /><span>ms</span></label>
+              <div className="segmented" role="group" aria-label={uiText("段落静音预设")}>{[300,600,1000].map(value => <button key={value} type="button" aria-pressed={paragraphPause===value} disabled={busy || running} onClick={() => setParagraphPause(value)}>{value}ms</button>)}</div>
+            </div>
+          </div>
+          <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("插入停顿")}</span>
+            <div className="voice-advanced__controls">
+              {['0.5s','1s','2s'].map(value => <button key={value} type="button" className="btn btn--small" disabled={busy || running} title={uiText("在文稿光标处插入停顿标记")} onClick={() => insertPause(value)}>+ {value}</button>)}
+              <small className="voice-advanced__hint" title={uiText("换行划分段落。可插入 [停顿:600ms] 或 [pause:0.6s]，标记不会被朗读；精确添加静音，模型自身停顿另计。")}>{uiText("换行分段；停顿标记不会被朗读")} ⓘ</small>
+            </div>
+          </div>
+          <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("配音语言")}</span>
+            <div className="voice-advanced__controls">{modelId === 'cosyvoice-3'
+              ? <span className="voice-advanced__fixed">{uiText("自动识别中英文")}<small>{uiText("（此引擎固定）")}</small></span>
+              : <div className="segmented" role="radiogroup" aria-label={uiText("配音语言")}>{(['auto','zh','en'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={language===value} aria-pressed={language===value} disabled={busy || running} onClick={() => setLanguage(value)}>{uiText(value==='auto'?'自动识别':value==='zh'?'中文':'英文')}</button>)}</div>}</div>
+          </div>
+          {model?.speed && <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("语速")}</span>
+            <div className="voice-advanced__controls"><input aria-label={uiText("配音语速")} type="range" min="0.5" max="2" step="0.05" value={speed} disabled={busy || running} onChange={(event) => setSpeed(Number(event.target.value))} /><output>{speed.toFixed(2)}{uiText("倍")}</output>{speed !== 1 && <button type="button" className="btn btn--link" disabled={busy || running} onClick={() => setSpeed(1)}>{uiText("恢复默认")}</button>}</div>
+          </div>}
+          {model?.style && <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("语气描述")}</span>
+            <div className="voice-advanced__controls"><input className="voice-advanced__style" aria-label={uiText("语气描述")} placeholder={uiText("可选，如：平静回忆，语气自然")} value={style} disabled={busy || running} maxLength={200} onChange={(event) => setStyle(event.target.value)} /></div>
+          </div>}
+          {modelId === 'index-tts-2.5' && style && <div className="voice-advanced__row">
+            <span className="voice-advanced__label">{uiText("情绪强度")}</span>
+            <div className="voice-advanced__controls"><input aria-label={uiText("情绪强度")} type="range" min="0" max="1" step="0.1" value={strength} disabled={busy || running} onChange={(event) => setStrength(Number(event.target.value))} /><output>{strength.toFixed(1)}</output></div>
+          </div>}
+        </div>
+      </details>
     </div>
     {error && <div className="action-alert action-alert--error" role="alert"><strong>{uiText("操作未完成")}</strong><p>{uiLabel(error)}</p><small>{uiText("请按提示修正后重试。")}</small></div>}{notice && <div className="action-alert action-alert--info" role="status">{uiLabel(notice)}</div>}
     {voiceStep !== 3 && <div className="voice-action-bar">

@@ -94,3 +94,14 @@ it('opens with the engine the user picked last rather than the one saved with th
     expect(html).toContain('声音引擎 ·index-tts-2.5')
   } finally { vi.unstubAllGlobals() }
 })
+
+it('keeps more settings collapsed behind a summary of the values in effect', () => {
+  fixture.step=1
+  const html=renderToStaticMarkup(<VoiceGenerationDialog sessionId="session1" onClose={()=>{}} onSaved={async()=>{}}/>)
+  const advanced=html.match(/<details class="voice-advanced">.*?<\/details>/)?.[0] ?? ''
+  expect(advanced).not.toContain('open=""')
+  expect(advanced).toContain('段落静音 600ms')
+  expect(advanced).toContain('自动识别中英文')
+  expect(advanced).toContain('aria-pressed="true">600ms</button>')
+  expect(advanced).toMatch(/>\+ (<!-- -->)?1s</)
+})
