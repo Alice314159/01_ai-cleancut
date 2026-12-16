@@ -46,6 +46,8 @@ export type SessionListItem = {
   hasVoiceDraft?: boolean
   hasRender?: boolean
   renderStale?: boolean
+  /** 尚未确认的剪辑建议条数（旧后端没有这个字段时按 0 处理） */
+  pendingDecisionCount?: number
 }
 
 /** 会话详情，对应后端 RecordingSessionOut。 */

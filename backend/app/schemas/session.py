@@ -88,6 +88,8 @@ class RecordingSessionListItemOut(PersistenceStatusOut):
     has_voice_draft: bool = False
     has_render: bool = False
     render_stale: bool = False
+    # 尚未确认的剪辑建议条数，列表据此显示“待确认 N 条建议”
+    pending_decision_count: int = 0
 
 
 class CreateSessionIn(CamelModel):

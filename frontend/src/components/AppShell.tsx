@@ -22,12 +22,12 @@ export const ROUTES: {
  */
 export function AppShell({
   route,
-  sessionId,
   onNavigate,
   strip,
   children,
 }: {
   route: RouteKey
+  /** 保留给调用方；外壳本身不再显示会话 ID */
   sessionId: string | null
   onNavigate: (r: MainRouteKey) => void
   strip: ReactNode
@@ -43,6 +43,7 @@ export function AppShell({
     try{localStorage.setItem('cleancut.sidebarCollapsed',String(next))}catch{/* Keep the preference for this visit when storage is unavailable. */}
   }
   const activeRoute = route === 'voices' ? 'voices' : route === 'settings' ? 'settings' : 'sessions'
+  const topLevel = route === 'sessions' || route === 'voices' || route === 'settings'
   return (
     <div className="app-root">
       <a className="skip-link" href="#main-content">{uiText("跳转到主要内容")}</a>
@@ -91,12 +92,14 @@ export function AppShell({
         <main className="main" id="main-content" tabIndex={-1}>
           {strip}
           <div className="main__scroll">
-            <div className="mobile-brand">
-              <div className="rail__mark">
-                CleanCut<span>.</span>
+            {/* 手机端只在顶层页面显示品牌行；进入素材后首屏留给内容（会话 ID 对用户没有意义）。 */}
+            {topLevel && (
+              <div className="mobile-brand">
+                <div className="rail__mark">
+                  CleanCut<span>.</span>
+                </div>
               </div>
-              <span className="chip mono">{sessionId ?? uiText("未选择会话")}</span>
-            </div>
+            )}
             {children}
           </div>
         </main>

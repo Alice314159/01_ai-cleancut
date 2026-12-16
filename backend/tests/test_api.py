@@ -104,7 +104,23 @@ class TestSessionCrud:
         body = resp.json()
         assert len(body) == 2
         for item in body:
-            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus", "originalMedia", "hasRender", "renderStale", "transcription", "createdAt", "lastEditedAt", "hasVoiceDraft", "emptyDraft"}
+            assert set(item.keys()) == {"id", "title", "projectId", "captureMode", "processingStatus", "totalDurationMs", "captureStatus", "localPersistenceStatus", "uploadStatus", "serverMergeStatus", "liveAnalysisStatus", "originalMedia", "hasRender", "renderStale", "transcription", "createdAt", "lastEditedAt", "hasVoiceDraft", "emptyDraft", "pendingDecisionCount"}
+
+    def test_list_sessions_counts_pending_suggestions(self, client, isolated_backend):
+        """列表的“待确认 N 条”只数尚未表态、且不是保护项的决策，口径与复核页一致。"""
+        sid = client.post("/api/sessions", json={"title": "进度"}).json()["id"]
+        from app.models import EditDecision, RecordingSession
+        with isolated_backend() as db:
+            db.query(RecordingSession).update({RecordingSession.total_duration_ms: 1000})
+            common = dict(session_id=sid, start_ms=0, end_ms=100, confidence=1.0, source="algorithm")
+            db.add(EditDecision(action="DELETE_FILLER", accepted=None, **common))
+            db.add(EditDecision(action="DELETE_REPETITION", accepted=None, **common))
+            db.add(EditDecision(action="DELETE_FILLER", accepted=True, **common))
+            db.add(EditDecision(action="DELETE_FILLER", accepted=None, hard_protected=True, **common))
+            db.add(EditDecision(action="KEEP_PROTECTED", accepted=None, **common))
+            db.commit()
+        item = next(i for i in client.get("/api/sessions").json() if i["id"] == sid)
+        assert item["pendingDecisionCount"] == 2
 
     def test_list_sessions_exposes_project_id_for_project_filtering(self, client, isolated_backend):
         client.post("/api/sessions", json={"title": "会话1", "projectId": "proj_podcast"})

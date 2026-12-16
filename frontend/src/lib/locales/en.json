@@ -1534,5 +1534,11 @@
   "换行分段；停顿标记不会被朗读": "New lines start paragraphs; pause markers are not read aloud",
   "（此引擎固定）": " (fixed for this engine)",
   "恢复默认": "Reset",
-  "可选，如：平静回忆，语气自然": "Optional, e.g. calm, natural recollection"
+  "可选，如：平静回忆，语气自然": "Optional, e.g. calm, natural recollection",
+  "待确认 {0} 条建议": "{0} suggestions to review",
+  "已转写 · 可以剪辑": "Transcribed · ready to edit",
+  "重录": "Retake",
+  "重新生成": "Render again",
+  "音频": "Audio",
+  "剪辑、转写和字幕都以这条音频计时，录制完成后固定不变": "Edits, transcript and subtitles are all timed against this audio, which is fixed once recording finishes"
 }

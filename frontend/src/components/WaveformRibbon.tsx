@@ -40,16 +40,13 @@ export function WaveformRibbon({
           <div className="eyebrow">{title}</div>
           {hint && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--step--1)' }}>{uiLabel(hint)}</div>}
         </div>
-        <div className="ribbon__legend">
-          <span>
-            <i style={{ background: 'var(--sig-committed)' }} />{uiText("已确认 / 重录")}</span>
-          <span>
-            <i style={{ background: 'var(--sig-provisional)' }} />{uiText("待定 / 提示")}</span>
-          <span>
-            <i style={{ background: 'var(--sig-cut)' }} />{uiText("删除")}</span>
-          <span>
-            <i style={{ background: 'var(--sig-protect)' }} />{uiText("保护")}</span>
-        </div>
+        {decisions.length > 0 && <div className="ribbon__legend">
+          {/* 每个色块只对应一个含义，不再用“已确认 / 重录”这类斜杠合并的标签；没有剪辑决策时不显示图例 */}
+          <span><i style={{ background: 'var(--sig-provisional)' }} />{uiText("待确认")}</span>
+          <span><i style={{ background: 'var(--sig-cut)' }} />{uiText("删除")}</span>
+          <span><i style={{ background: 'var(--sig-committed)' }} />{uiText("重录")}</span>
+          <span><i style={{ background: 'var(--sig-protect)' }} />{uiText("保护")}</span>
+        </div>}
       </header>
 
       <div className="ribbon__body">

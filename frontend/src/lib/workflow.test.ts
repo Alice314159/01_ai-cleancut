@@ -45,6 +45,14 @@ describe('material workflow', () => {
     expect(materialFinished({...row,hasRender:true,renderStale:true})).toBe(false)
     expect(materialAction({...row,hasRender:true,renderStale:false})).toBe('查看成片')
   })
+  it('shows editing progress: pending suggestions first, then a finished transcript', () => {
+    const transcribed = {...row,transcription:{status:'COMPLETED',progress:1,errorMessage:null}}
+    expect(materialStatus(transcribed)).toBe('已转写 · 可以剪辑')
+    expect(materialStatus({...transcribed,pendingDecisionCount:3})).toBe('待确认 3 条建议')
+    expect(materialAction({...transcribed,pendingDecisionCount:3})).toBe('确认建议')
+    expect(materialStatus({...transcribed,pendingDecisionCount:3,hasRender:true,renderStale:true})).toBe('待确认 3 条建议')
+    expect(materialStatus({...transcribed,pendingDecisionCount:0,hasRender:true,renderStale:false})).toBe('成片已就绪')
+  })
 })
 
 it('uses disjoint status buckets for counts and list filters',async()=>{

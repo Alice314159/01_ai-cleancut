@@ -40,7 +40,10 @@ export function materialStatus(row: SessionListItem) {
     return row.hasVoiceDraft ? '配音草稿' : '待填写文稿'
   }
   if (materialFinished(row)) return '成片已就绪'
+  // 列表上直接看出剪辑进度：还有建议没确认、或已转写只差剪辑
+  if (row.pendingDecisionCount) return `待确认 ${row.pendingDecisionCount} 条建议`
   if (row.hasRender && row.renderStale) return '剪辑已变化 · 待更新'
+  if (row.transcription?.status === 'COMPLETED') return '已转写 · 可以剪辑'
   if (row.captureStatus === 'RECORDING') return '正在录音'
   if (row.captureStatus === 'PAUSED') return '录音已暂停'
   if (row.liveAnalysisStatus === 'FAILED') return '分析失败 · 可重试'
@@ -52,7 +55,9 @@ export function materialStatus(row: SessionListItem) {
 export function materialAction(row: SessionListItem) {
   if (row.captureMode === 'script') return materialFinished(row) ? '试听配音' : ['QUEUED', 'PROCESSING'].includes(row.processingStatus) ? '查看进度' : '继续配音'
   if (materialDestination(row) === 'record') return '继续录音'
-  return materialFinished(row) ? '查看成片' : row.liveAnalysisStatus === 'FINALIZED' ? '剪辑音频' : '查看进度'
+  if (materialFinished(row)) return '查看成片'
+  if (row.pendingDecisionCount) return '确认建议'
+  return row.liveAnalysisStatus === 'FINALIZED' ? '剪辑音频' : '查看进度'
 }
 
 export type MaterialGroup = 'active'|'pending'|'failed'|'done'

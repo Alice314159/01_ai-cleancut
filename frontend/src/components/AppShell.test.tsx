@@ -36,3 +36,9 @@ it('defaults to expanded when preferences are unavailable and translates the tog
   expect(html).toContain('aria-expanded="true"')
   expect(html).toContain('aria-label="Collapse sidebar"')
 })
+
+it.each<[RouteKey,boolean]>([['sessions',true],['voices',true],['record',false],['enhance',false],['review',false]])('shows the mobile brand row on %s: %s, and never the session id',(route,shown)=>{
+  const html=renderToStaticMarkup(<AppShell route={route} sessionId="session1" onNavigate={()=>{}} strip={null}>content</AppShell>)
+  expect(html.includes('class="mobile-brand"')).toBe(shown)
+  expect(html).not.toContain('session1')
+})

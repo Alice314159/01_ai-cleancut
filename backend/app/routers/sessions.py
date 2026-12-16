@@ -8,7 +8,7 @@ import shutil
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pathlib import Path
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app import config
@@ -90,6 +90,17 @@ def list_sessions(db: Session = Depends(get_db)):
     latest = {}
     for output in db.query(RenderOutput).order_by(RenderOutput.id).all():
         latest[output.session_id] = output
+    # 列表显示“待确认 N 条建议”：一次分组查询，口径与复核页一致（未表态、非保护项）
+    pending_counts = dict(
+        db.query(EditDecision.session_id, func.count())
+        .filter(
+            EditDecision.accepted.is_(None),
+            EditDecision.hard_protected.is_(False),
+            EditDecision.action != "KEEP_PROTECTED",
+        )
+        .group_by(EditDecision.session_id)
+        .all()
+    )
     result = []
     content_ids = empty_sessions.content_session_ids(db)
     for session in sessions:
@@ -104,6 +115,7 @@ def list_sessions(db: Session = Depends(get_db)):
         item.has_voice_draft = session.id in draft_sessions
         item.has_render = output is not None
         item.render_stale = rendering.is_stale(db, output) if output else False
+        item.pending_decision_count = pending_counts.get(session.id, 0)
         result.append(item)
     return result
 

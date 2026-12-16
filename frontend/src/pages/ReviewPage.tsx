@@ -910,8 +910,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
         <div className="render-actions review-render-controls">
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" checked={smoothCuts} disabled={busy} onChange={(event) => setSmoothCuts(event.target.checked)} />{uiText("平滑剪辑")}</label>
-          <button className="btn btn--primary" disabled={busy || !ready || !!conflict} onClick={handleRender}>
-            {rendering ? uiText("渲染中…") : uiText("生成剪辑音频")}
+          {/* 成片已是最新时，主操作是下方的试听和下载，这里降为次要的“重新生成” */}
+          <button className={rendered && !rendered.stale && !rendering ? 'btn' : 'btn btn--primary'} disabled={busy || !ready || !!conflict} onClick={handleRender}>
+            {rendering ? uiText("渲染中…") : rendered && !rendered.stale ? uiText("重新生成") : uiText("生成剪辑音频")}
           </button>
         </div>
         {rendering && <div className="review-render-progress" role="status" aria-live="polite"><span>{uiText("正在生成剪辑音频 · 正在拼接并校验成片…")}</span><progress aria-label={uiText("成片生成进度")}/></div>}
@@ -1005,6 +1006,9 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
                   onClick={() => { focusDecisionPosition(d); toggleDecisionDetail(d.id) }}
                   onMouseEnter={() => setHoveredDecisionId(d.id)}
                   onMouseLeave={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
+                  /* 用键盘（Tab / A / R）逐条处理时，同样高亮转写中的对应原文 */
+                  onFocus={() => setHoveredDecisionId(d.id)}
+                  onBlur={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
                 >
                   <span className="decision__tc">
                     <span className="decision__number" aria-label={uiText("片段 {0}", [decisionNumbers.get(d.id)])}>#{String(decisionNumbers.get(d.id)).padStart(2, '0')}</span>
