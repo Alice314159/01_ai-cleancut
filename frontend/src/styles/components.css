@@ -1,0 +1,387 @@
+/* 卡片、提示、控件与电平表。各文件按 app.css 里的顺序加载，后面的规则覆盖前面的，调整顺序前先看清覆盖关系。 */
+/* ─────────────── 卡片与网格 ─────────────── */
+
+.grid {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+.grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.review-summary {
+  margin: 0 0 var(--sp-4);
+}
+
+.grid--main {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.card {
+  border: 1px solid var(--hairline-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 20px;
+  box-shadow: 0 4px 20px rgb(0 0 0 / 10%);
+}
+
+.card__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.card__title h2 {
+  margin: 0;
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.card__hint {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-dim);
+  font-size: var(--step--1);
+}
+
+.kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.kv:last-child {
+  border-bottom: 0;
+}
+
+.kv__k {
+  color: var(--text-dim);
+  font-size: var(--step--1);
+}
+
+.kv__v {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+.kv__v--warn {
+  color: var(--sig-provisional);
+}
+
+.kv__v--bad {
+  color: var(--sig-danger);
+}
+
+.kv__v--ok {
+  color: var(--sig-committed);
+}
+
+.stat {
+  border: 1px solid var(--hairline);
+  border-left-width: 1px;
+  border-radius: var(--radius);
+  padding: var(--sp-3);
+  background: var(--surface-2);
+}
+
+.stat--ok { border-left: 2px solid var(--sig-committed); }
+.stat--warn { border-left: 2px solid var(--sig-provisional); }
+.stat--bad { border-left: 2px solid var(--sig-danger); }
+
+.stat__k {
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}
+
+.stat__v {
+  font-family: var(--font-data);
+  font-size: var(--step-2);
+  margin-top: 2px;
+  letter-spacing: -0.02em;
+}
+
+.stat__v--ok { color: var(--sig-committed); }
+.stat__v--warn { color: var(--sig-provisional); }
+.stat__v--bad { color: var(--sig-danger); }
+
+.stat__note {
+  font-size: var(--step--1);
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+/* ─────────────── 提示与警告 ─────────────── */
+
+.guard {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.guard--warning {
+  border-color: color-mix(in srgb, var(--sig-danger) 55%, transparent);
+  background: color-mix(in srgb, var(--sig-danger) 10%, var(--surface-2));
+}
+
+.guard__lv {
+  font-size: var(--step--1);
+  letter-spacing: 0.1em;
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  background: var(--surface-3);
+  color: var(--text-dim);
+}
+
+.guard--warning .guard__lv {
+  background: var(--sig-danger);
+  color: var(--ink);
+}
+
+.guard__body {
+  min-width: 0;
+}
+
+.guard__msg {
+  margin: 0;
+}
+
+.guard__meta {
+  margin: 2px 0 0;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}
+
+.warnrow {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.warnrow:last-child {
+  border-bottom: 0;
+}
+
+.warnrow__code {
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--sig-provisional);
+  flex-shrink: 0;
+}
+
+.warnrow__msg {
+  color: var(--text-dim);
+  font-size: var(--step--1);
+}
+
+/* ─────────────── 控件 ─────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--step-0);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.btn--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.btn--danger {
+  border-color: color-mix(in srgb, var(--sig-danger) 60%, transparent);
+  color: var(--sig-danger);
+}
+
+.btn--ghost {
+  background: transparent;
+}
+
+.btn:disabled {
+  opacity: 1;
+  color: var(--text-faint);
+  background: var(--surface-2);
+  border-color: var(--hairline);
+  cursor: not-allowed;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented button {
+  padding: 6px 13px;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-dim);
+  border-right: 1px solid var(--hairline);
+}
+
+.segmented button:last-child {
+  border-right: 0;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: var(--step--1);
+  border: 1px solid var(--hairline);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.chip--committed {
+  border-color: color-mix(in srgb, var(--sig-committed) 50%, transparent);
+  color: var(--sig-committed);
+}
+
+.chip--provisional {
+  border-color: color-mix(in srgb, var(--sig-provisional) 50%, transparent);
+  color: var(--sig-provisional);
+}
+
+.chip--protect {
+  border-color: color-mix(in srgb, var(--sig-protect) 50%, transparent);
+  color: var(--sig-protect);
+}
+
+.chip--danger {
+  border-color: color-mix(in srgb, var(--sig-danger) 55%, transparent);
+  color: var(--sig-danger);
+}
+
+/* 行内胶囊——把提示文字里的关键数字变成可点击的锚点，例如"还有 N 条待确认"。 */
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 10px;
+  margin: 0 2px;
+  border-radius: 20px;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.pill-badge--warn {
+  color: var(--sig-provisional);
+  background: color-mix(in srgb, var(--sig-provisional) 14%, transparent);
+  border-color: color-mix(in srgb, var(--sig-provisional) 35%, transparent);
+}
+.pill-badge--warn:hover, .pill-badge--warn:focus-visible {
+  background: color-mix(in srgb, var(--sig-provisional) 22%, transparent);
+}
+
+/* 导出下拉——把"导出 TXT / 导出 SRT"两个平铺按钮收进一个菜单，横向少占一个按钮的位置。 */
+.export-menu { position: relative; display: inline-block; }
+.export-menu > summary { list-style: none; }
+.export-menu > summary::-webkit-details-marker,
+.export-menu > summary::marker { display: none; content: ''; }
+.export-menu[open] > summary { color: var(--primary); }
+.export-menu__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 140px;
+  padding: 6px;
+  gap: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.export-menu__list button {
+  padding: 7px 10px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--text);
+}
+.export-menu__list button:hover:not(:disabled), .export-menu__list button:focus-visible {
+  background: var(--surface-3);
+}
+.export-menu__list button:disabled { color: var(--text-faint); cursor: not-allowed; }
+
+/* ─────────────── 电平表 ─────────────── */
+
+.meter {
+  position: relative;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.meter__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(
+    90deg,
+    var(--sig-committed) 0%,
+    var(--sig-committed) 72%,
+    var(--sig-provisional) 88%,
+    var(--sig-danger) 100%
+  );
+  transition: width 0.08s linear;
+}
+
+.meter__tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+
+.meter__scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}

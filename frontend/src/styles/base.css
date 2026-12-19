@@ -1,0 +1,78 @@
+/* 基础重置与无障碍。各文件按 app.css 里的顺序加载，后面的规则覆盖前面的，调整顺序前先看清覆盖关系。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/*
+ * 断点走容器查询而非媒体查询。
+ * 好处：把 .app-root 放进一个 402px 的框里，移动端形态就真的生效了——
+ * 评审时不用开 DevTools 也不用两份代码。
+ */
+.app-root {
+  position: relative;
+  height: 100%;
+  container-type: inline-size;
+  container-name: app;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--step-0);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* 键盘/屏幕阅读器用户不应该每次都要先穿过整条侧栏才能到正文；平时不可见，一获得焦点才出现。 */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 100;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 6px;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+.mono {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-size: var(--step--1);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}

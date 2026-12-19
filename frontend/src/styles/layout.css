@@ -1,0 +1,306 @@
+/* 会话行、表格、移动端导航与响应式。各文件按 app.css 里的顺序加载，后面的规则覆盖前面的，调整顺序前先看清覆盖关系。 */
+/* ─────────────── 会话行 ─────────────── */
+/* 跟 .decision 同一个模式：grid 两列，移动端收成单列——不用 <table>，
+   状态多到一定数量再往一行里挤字段本来就不该用表格对齐语义。 */
+
+.session-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.session-row:last-child {
+  border-bottom: 0;
+}
+
+.session-row__main {
+  min-width: 0;
+  cursor: pointer;
+}
+
+.session-row__title {
+  font-weight: 500;
+}
+
+.session-row__chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.session-row__acts {
+  display: flex;
+  gap: 6px;
+  align-items: start;
+}
+
+/* ─────────────── 表 ─────────────── */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step-0);
+}
+
+.table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: var(--step--1);
+  color: var(--text-faint);
+  padding: 0 var(--sp-3) var(--sp-2) 0;
+  border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 9px var(--sp-3) 9px 0;
+  border-bottom: 1px solid var(--hairline-soft);
+  vertical-align: top;
+}
+
+.statusdots {
+  display: flex;
+  gap: 3px;
+}
+
+.statusdots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--surface-3);
+}
+
+.statusdots i[data-on='done'] {
+  background: var(--sig-committed);
+}
+
+.statusdots i[data-on='active'] {
+  background: var(--sig-provisional);
+}
+
+.statusdots i[data-on='fail'] {
+  background: var(--sig-danger);
+}
+
+/* ─────────────── 移动端底部导航 ─────────────── */
+
+.tabbar {
+  display: none;
+}
+
+/* ─────────────── 响应式 ─────────────── */
+
+@container app (max-width: 1080px) {
+  .grid--main,
+  .grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container app (max-width: 860px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .rail {
+    display: none;
+  }
+
+  .main__scroll {
+    padding: var(--sp-4) var(--sp-4) calc(var(--tabbar-h) + var(--previewbar-h) + var(--sp-4));
+  }
+
+  .timebase {
+    padding: 0 var(--sp-4);
+    height: 32px;
+  }
+
+  .page-head h1 {
+    font-size: var(--step-2);
+  }
+
+  .grid--2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ribbon__track {
+    min-width: 560px;
+  }
+
+  .wave {
+    height: 60px;
+  }
+
+  .decision {
+    grid-template-columns: 1fr;
+  }
+
+  .decision__acts {
+    justify-content: flex-end;
+  }
+
+  .session-row {
+    grid-template-columns: 1fr;
+  }
+
+  .session-row__acts {
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+
+  .tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--hairline);
+    z-index: 20;
+  }
+
+  .tabbar button, .tabbar__settings {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-faint);
+    font-size: var(--step--1);
+  }
+
+  .tabbar button[aria-current='page'], .tabbar__settings[aria-current='page'] {
+    color: var(--primary);
+  }
+
+  .tabbar__glyph {
+    font-family: var(--font-data);
+    font-size: var(--step-1);
+    line-height: 1;
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--sp-3) var(--sp-4) 0;
+  }
+}
+
+@container app (min-width: 861px) {
+  .mobile-brand {
+    display: none;
+  }
+}
+
+/* 预览外壳：仅在单文件预览里用，用于并排看两端 */
+.previewbar {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--sp-4);
+  z-index: 40;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.previewbar button {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-dim);
+}
+
+.previewbar button[aria-pressed='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.viewport-host {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  background: var(--ink);
+}
+
+.viewport-host[data-vp='mobile'] .app-root {
+  width: 402px;
+  max-width: 100%;
+  border-left: 1px solid var(--hairline);
+  border-right: 1px solid var(--hairline);
+}
+
+.viewport-host[data-vp='desktop'] .app-root {
+  width: 100%;
+}
+
+.cut-field {
+  display: grid;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+.cut-field input {
+  width: 140px;
+  padding: 7px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-data);
+}
+
+.cut-field input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.transcript-word {
+  border: 0;
+  border-radius: 3px;
+  padding: 2px 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.transcript-word:hover, .transcript-word:focus-visible {
+  background: var(--surface-3);
+  outline: 1px solid var(--text);
+}
+
+/* 词间停顿——不是转写出来的文字，样式上明确区分（更小、更淡、等宽），
+   但同样可以点击/拖选删除，跟真正的词一视同仁。 */
+.transcript-pause {
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 4px;
+  margin: 0 1px;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.transcript-pause:hover, .transcript-pause:focus-visible {
+  background: var(--surface-3);
+  outline: 1px solid var(--sig-provisional);
+  color: var(--text-dim);
+}

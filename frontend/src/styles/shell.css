@@ -1,0 +1,134 @@
+/* 应用外壳。各文件按 app.css 里的顺序加载，后面的规则覆盖前面的，调整顺序前先看清覆盖关系。 */
+/* ─────────────── 外壳 ─────────────── */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) 1fr;
+  height: 100%;
+}
+
+.rail {
+  border-right: 1px solid var(--hairline-soft);
+  background: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rail__brand {
+  padding: var(--sp-5) var(--sp-4) var(--sp-4);
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.rail__mark {
+  font-family: var(--font-data);
+  font-size: var(--step-1);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.rail__mark span {
+  color: var(--primary);
+}
+
+.rail__sub {
+  margin-top: 2px;
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}
+
+.rail__nav {
+  padding: var(--sp-3) var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navitem {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.navitem:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.navitem[aria-current='page'] {
+  background: var(--primary-dim);
+  color: var(--primary);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.navitem__idx {
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}
+
+
+
+.navitem[aria-current='page'] .navitem__idx {
+  color: var(--primary);
+}
+
+.navitem__badge {
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  padding: 1px 6px;
+  border-radius: 20px;
+  background: var(--sig-provisional-dim);
+  color: var(--sig-provisional);
+}
+
+.rail__foot {
+  margin-top: auto;
+  padding: var(--sp-4);
+  border-top: 1px solid var(--hairline-soft);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+  line-height: 1.6;
+}
+
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.main__scroll {
+  overflow-y: auto;
+  /* 右下角悬浮的电脑端/手机端预览开关是 fixed 定位，会叠在滚动到底部的内容上——
+     留出至少一个开关高度的底部空间，让它盖住的是空白而不是真内容。 */
+  padding: var(--sp-5) var(--sp-6) calc(var(--sp-7) + var(--previewbar-h));
+}
+
+.page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-5);
+}
+
+.page-head h1 {
+  margin: 2px 0 0;
+  font-size: var(--step-3);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.page-head p {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-dim);
+  max-width: 62ch;
+}

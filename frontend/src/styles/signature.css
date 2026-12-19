@@ -1,0 +1,222 @@
+/* 时间基准条与标注波形带。各文件按 app.css 里的顺序加载，后面的规则覆盖前面的，调整顺序前先看清覆盖关系。 */
+/* ─────────────── 签名元素 1：时间基准条 ───────────────
+ * 时间基准被静默改错是这个系统最难发现的失败模式（ADR-024 / ADR-052）。
+ * 所以它不藏在设置里——它是一条永远在场的窄条。
+ */
+
+.timebase {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-6);
+  height: 34px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.timebase::-webkit-scrollbar {
+  display: none;
+}
+
+.timebase__slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.timebase__key {
+  color: var(--text-faint);
+  letter-spacing: 0.08em;
+}
+
+.timebase__val {
+  color: var(--text);
+}
+.review-source__version-info .timebase__val { padding:3px 8px; border:1px solid var(--hairline-soft); border-radius:999px; background:var(--surface-2); font-weight:700; letter-spacing:0; }
+.review-source__version-info .timebase__val--base { color:var(--text-dim); }
+.review-source__version-info .timebase__val--render { color:var(--primary); border-color:color-mix(in srgb,var(--primary) 28%,var(--hairline)); background:var(--primary-dim); }
+.review-source__version-info .timebase__val--render.is-updated { color:var(--sig-provisional); border-color:color-mix(in srgb,var(--sig-provisional) 38%,var(--hairline)); background:color-mix(in srgb,var(--sig-provisional) 12%,var(--surface)); }
+
+.timebase__lock {
+  color: var(--sig-committed);
+}
+
+.timebase__sep {
+  width: 1px;
+  height: 13px;
+  background: var(--hairline);
+  flex-shrink: 0;
+}
+
+.timebase__up {
+  color: var(--sig-committed);
+}
+
+.timebase__note {
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* ─────────────── 签名元素 2：标注波形带 ───────────────
+ * 波形本身不是装饰。上下两条 gutter 各自承载一层含义：
+ *   上 = 录制中产生的实时信号（提示）
+ *   下 = 终态化后的剪辑决策（判定）
+ * 尾部 provisional 区域用斜纹压暗，明确"这段还会变"。
+ */
+
+.ribbon {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ribbon__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--hairline-soft);
+  flex-wrap: wrap;
+}
+
+.ribbon__legend {
+  display: flex;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}
+
+.ribbon__legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.ribbon__body {
+  position: relative;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  overflow-x: auto;
+}
+
+.ribbon__track {
+  position: relative;
+  min-width: 640px;
+}
+
+.gutter {
+  position: relative;
+  height: 20px;
+}
+
+.gutter--decisions {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.wave {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 76px;
+}
+
+.wave__bar {
+  flex: 1 1 0;
+  border-radius: 1px;
+  background: var(--sig-committed);
+  opacity: 0.62;
+  min-height: 2px;
+}
+
+.wave__bar--prov {
+  background: var(--sig-provisional);
+  opacity: 0.4;
+}
+
+.wave__prov-mask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sig-provisional) 14%, transparent) 0 3px,
+    transparent 3px 8px
+  );
+  border-left: 1px dashed color-mix(in srgb, var(--sig-provisional) 55%, transparent);
+}
+
+.seg {
+  position: absolute;
+  top: 4px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.seg--cut {
+  top:2px;
+  height:16px;
+  border-radius:4px;
+  background: color-mix(in srgb,var(--sig-cut) 48%,var(--surface));
+  border: 1px solid var(--sig-cut);
+}
+
+.seg--protect {
+  top:2px;
+  height:16px;
+  border-radius:4px;
+  background: color-mix(in srgb,var(--sig-protect) 38%,var(--surface));
+  border: 1px solid var(--sig-protect);
+}
+
+.seg--review {
+  top:2px;
+  height:16px;
+  border-radius:4px;
+  background:color-mix(in srgb,var(--sig-provisional) 28%,var(--surface));
+  border:1px solid var(--sig-provisional);
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.playhead__tc {
+  position: absolute;
+  top: -2px;
+  left: 4px;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  background: var(--text);
+  color: var(--ink);
+  padding: 0 4px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.ruler {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-family: var(--font-data);
+  font-size: var(--step--1);
+  color: var(--text-faint);
+}

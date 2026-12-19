@@ -4,19 +4,20 @@ import { LiveTranscript } from '../components/LiveTranscript'
 import { useTranscriptAnalysis, PAUSE_THRESHOLD_MS } from '../lib/useTranscriptAnalysis'
 import { VoiceGenerationDialog } from '../components/VoiceGenerationDialog'
 import { EditPreview } from '../components/EditPreview'
-import { RenderTranscriptPanel } from '../components/RenderTranscriptPanel'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { RetakeDialog, type RetakeTarget } from '../components/RetakeDialog'
-import { Card, Chip } from '../components/Bits'
+import { Card } from '../components/Bits'
 import { WarningList } from '../components/WarningList'
 import { WaveformRibbon } from '../components/WaveformRibbon'
 import { envelope as mockEnvelope } from '../mock/data'
-import { ACTION_LABEL, dur, parseTc, tc } from '../lib/format'
+import { dur, parseTc, tc } from '../lib/format'
 import { api, API_BASE, DecisionConflictError, type SessionDetail, type EditHistoryStatus } from '../lib/api'
 import type { AudioVersion, EditDecision, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
 import type { RoleAssignment } from '../types/api'
 import { TimebaseStrip } from '../components/TimebaseStrip'
 import { ReviewAudioPlayer } from '../components/ReviewAudioPlayer'
+import { ReviewDeliveryCard } from '../components/ReviewDeliveryCard'
+import { DecisionRow } from '../components/DecisionRow'
 
 const FALLBACK_WAVE = mockEnvelope(190, 19)
 
@@ -918,26 +919,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
         {rendering && <div className="review-render-progress" role="status" aria-live="polite"><span>{uiText("正在生成剪辑音频 · 正在拼接并校验成片…")}</span><progress aria-label={uiText("成片生成进度")}/></div>}
         {pending.length > 0 && <button className="review-pending-pill" onClick={() => goToSection('review-decisions')}>{uiText("⚠ 待确认")}{pending.length}{uiText("条 · 去处理 →")}</button>}
 
-        {rendered && <section className={`review-delivery-card${rendered.stale?' is-stale':''}${showDeliveryPulse?' is-fresh':''}`} aria-labelledby="review-delivery-title">
-          <header className="review-delivery-card__heading"><div><h3 id="review-delivery-title">{uiText("最终成片")}</h3><p role="status">{rendered.stale?uiText("剪辑已变化 · 以下是上一次成片"):uiText("最新成片已就绪")}</p></div>{rendered.stale?<button type="button" className="review-delivery-card__badge is-stale" disabled={busy||!ready||!!conflict} title={uiText("点击重新生成成片")} onClick={handleRender}>{rendering?uiText("生成中"):uiText("需重新生成")}</button>:<span className="review-delivery-card__badge">{uiText("可下载")}</span>}</header>
-          <div className="review-delivery-card__facts"><span><b>{(rendered.version.durationMs / 1000).toFixed(3)}{uiText(" 秒")}</b>{uiText("成片时长")}</span><span><b>{Math.abs(rendered.removedDurationMs) < 0.5 ? uiText("完整音频") : <>{rendered.removedDurationMs >= 0 ? uiText("缩短") : uiText("增加")} {Math.abs(rendered.removedDurationMs / 1000).toFixed(3)}{uiText("秒")}</>}</b>{uiText("剪辑结果")}</span>{rendered.version.engine.endsWith('_fade')&&<span><b>{uiText("平滑剪辑")}</b>{uiText("处理方式")}</span>}</div>
-          {rendered.hasReplacements && <p className="card__hint">{uiText("此成片包含重录，生成后会自动转写成片，完成后可直接下载匹配的字幕。")}</p>}
-          <div className="review-audio-player review-audio-player--rendered"><div className="review-audio-player__label"><strong>{uiText("剪辑成片")}</strong><span>{(rendered.version.durationMs / 1000).toFixed(3)}{uiText(" 秒")}{rendered.version.engine.endsWith('_fade')?` · ${uiText("平滑剪辑")}`:''}</span></div><ReviewAudioPlayer ref={masterAudioRef} onPlay={pauseOtherReviewAudio} src={api.audioUrl(sessionId, rendered.version.id)} ariaLabel={uiText("剪辑成片试听")} key={rendered.version.id}/></div>
-          {rendered.timeline && <details className="review-delivery-timeline"><summary>{uiText("成片片段来源与时间")}</summary>
-            <table className="table"><thead><tr><th>{uiText("成片时间")}</th><th>{uiText("对应原录音")}</th><th>{uiText("内容来源")}</th></tr></thead><tbody>{rendered.timeline.map((piece,index)=><tr key={index}><td>{tc(Math.round(piece.output_start_frame*1000/piece.sample_rate))} – {tc(Math.round(piece.output_end_frame*1000/piece.sample_rate))}</td><td>{tc(Math.round(piece.source_start_frame*1000/piece.sample_rate))} – {tc(Math.round(piece.source_end_frame*1000/piece.sample_rate))}</td><td>{piece.kind==='replacement'?uiText("替换片段"):uiText("原录音")}</td></tr>)}</tbody></table>
-          </details>}
-          <section className={`review-export-actions${rendered.stale?' is-stale':''}`} aria-label={uiText("导出成片")}>
-            <header><div><h4>{uiText("成片导出")}</h4><p>{rendered.stale?uiText("以下文件为上一次成片"):uiText("下载剪辑音频，或导出配套字幕")}</p></div><span>{rendered.stale?uiText("过期版本"):uiText("最新版本")}</span></header>
-            {rendered.stale&&<p className="review-export-actions__warning">{uiText("当前剪辑有改动，请重新生成后再导出最新成片。")}</p>}
-            <div className="review-export-actions__buttons">
-              <a className={`btn review-download-primary${rendered.stale?' is-stale':''}`} href={api.downloadUrl(sessionId, rendered.version.id)} onClick={()=>announceDownload(rendered.stale?"已开始下载上一次成片 WAV":"已开始下载成片 WAV")}><span aria-hidden="true">↓</span>{rendered.stale ? uiText("下载上一次成片 WAV") : uiText("下载成片 WAV")}</a>
-              {!rendered.hasReplacements && isVideo && <a className={`btn review-download-secondary${rendered.stale?' is-stale':''}`} href={`${api.downloadUrl(sessionId, rendered.version.id).split('/versions/')[0]}/render/${rendered.version.id}/video`} onClick={()=>announceDownload("已开始下载同步裁剪 MP4")}><span aria-hidden="true">↓</span>{uiText("同步裁剪并导出 MP4")}</a>}
-              {!rendered.hasReplacements && <button className={`btn review-download-secondary${rendered.stale?' is-stale':''}`} disabled={busy} onClick={handleExportMaster}><span aria-hidden="true">▤</span>{rendered.stale ? uiText("导出上一次成片 SRT") : uiText("导出成片 SRT")}</button>}
-            </div>
-            {downloadMessage&&<p className="review-download-feedback" role="status" aria-live="polite">✓ {uiText(downloadMessage)}</p>}
-          </section>
-          {rendered.hasReplacements && <RenderTranscriptPanel key={rendered.version.id} sessionId={sessionId} versionId={rendered.version.id} audioRef={masterAudioRef} stale={rendered.stale} />}
-        </section>}
+        {rendered && <ReviewDeliveryCard rendered={rendered} sessionId={sessionId} busy={busy} canRender={!!ready && !conflict} rendering={rendering} fresh={showDeliveryPulse} isVideo={isVideo} downloadMessage={downloadMessage} masterAudioRef={masterAudioRef} onRender={handleRender} onExportMaster={handleExportMaster} onPlay={pauseOtherReviewAudio} announceDownload={announceDownload} />}
       </section>
 
         {decisions.length === 0 && <Card id="review-decisions-empty" title={uiText("2 · 暂无剪辑建议")}><p>{uiText("没有需要确认的自动建议。若文字剪辑无误，可以直接生成完整成片。")}</p><button className="btn" onClick={() => goToSection('review-transcript')}>{uiText("回到文字剪辑")}</button><button className="btn btn--primary" disabled={busy||!ready} onClick={proceedToOutput}>{uiText(outputActionLabel)}</button></Card>}
@@ -970,105 +952,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
           {shown.length === 0 && <p className="card__hint">{uiText("没有符合筛选条件的决策。")}</p>}
           {decisionFeedback&&<p className="decision-feedback" role="status" aria-live="polite">✓ {uiText(decisionFeedback)}{rendered?` · ${uiText("成片需要更新")}`:''}</p>}
           <div className="decision-list">
-          {shown.map((d) => {
-            const expanded = expandedDecisions.has(d.id)
-            const linked = hoveredDecisionId === d.id || previewDecisionId === d.id
-            const processed = d.accepted !== null && !d.hardProtected && d.action !== 'KEEP_PROTECTED'
-            const issueLabel=d.action==='DELETE_REPETITION'?'疑似重复词句':d.action==='DELETE_STUTTER'?'疑似口吃':d.action==='DELETE_FILLER'?'语气词':d.action==='DELETE_SELECTION'?'手动删减':d.action==='REPLACE_AUDIO'?'重录替换':ACTION_LABEL[d.action]
-            const affectedTokens=transcript.filter(token=>token.jobId&&token.endMs!=null&&token.startMs<d.endMs&&token.endMs>d.startMs)
-            const beforeTokens=transcript.filter(token=>token.jobId&&token.endMs!=null&&token.endMs<=d.startMs).slice(-16)
-            const afterTokens=transcript.filter(token=>token.jobId&&token.startMs>=d.endMs).slice(0,16)
-            const beforeFull=beforeTokens.map(token=>token.text).join('')
-            const afterFull=afterTokens.map(token=>token.text).join('')
-            const beforeText=`${beforeFull.length>48?'…':''}${beforeFull.slice(-48)}`
-            const afterText=`${afterFull.slice(0,48)}${afterFull.length>48?'…':''}`
-            const removedText=affectedTokens.map(token=>token.text).join('')||d.text
-            const snippetText=d.action==='DELETE_SELECTION'?removedText:d.text
-            const sameRangeCount=decisions.filter(item=>item.action===d.action&&item.startMs===d.startMs&&item.endMs===d.endMs).length
-            return (
-              <div className={`decision${processed ? ' decision--processed' : ''}${expanded ? ' decision--expanded' : ''}${linked ? ' decision--linked' : ''}`} key={d.id} id={`decision-${d.id}`}
-                onKeyDown={(event) => {
-                  if (busy || d.hardProtected) return
-                  const key = event.key.toLowerCase()
-                  if (key !== 'a' && key !== 'r') return
-                  event.preventDefault()
-                  const accepted=key==='a'
-                  if(d.accepted===accepted)return
-                  const next = event.currentTarget.nextElementSibling as HTMLElement | null
-                  set(d.id, accepted)
-                  window.requestAnimationFrame(() => next?.querySelector<HTMLElement>('.decision__row')?.focus())
-                }}
-              >
-                <button
-                  type="button"
-                  className="decision__row"
-                  aria-expanded={expanded}
-                  onClick={() => { focusDecisionPosition(d); toggleDecisionDetail(d.id) }}
-                  onMouseEnter={() => setHoveredDecisionId(d.id)}
-                  onMouseLeave={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
-                  /* 用键盘（Tab / A / R）逐条处理时，同样高亮转写中的对应原文 */
-                  onFocus={() => setHoveredDecisionId(d.id)}
-                  onBlur={() => setHoveredDecisionId((id) => (id === d.id ? null : id))}
-                >
-                  <span className="decision__tc">
-                    <span className="decision__number" aria-label={uiText("片段 {0}", [decisionNumbers.get(d.id)])}>#{String(decisionNumbers.get(d.id)).padStart(2, '0')}</span>
-                    {tc(d.startMs)}<span className="decision__dur">+{((d.endMs - d.startMs) / 1000).toFixed(1)}s</span>
-                  </span>
-                  <span className="decision__snippet">
-                    <Chip tone={d.action === 'KEEP_PROTECTED' ? 'protect' : !processed&&d.source==='transcript_rule'?'provisional':undefined}>{uiLabel(issueLabel)}</Chip>
-                    {sameRangeCount>1&&<Chip tone="provisional">{uiText("相同时间范围 ×{0}",[sameRangeCount])}</Chip>}
-                    {processed ? <span className="decision__processed"><span aria-hidden="true">✓</span>{uiText("已处理 ·")}{d.accepted ? d.action === 'REPLACE_AUDIO' ? uiText("应用替换") : uiText("删除") : uiText("保留")}</span> : !d.hardProtected && d.action !== 'KEEP_PROTECTED' ? <Chip tone="provisional">{uiText("待确认")}</Chip> : <Chip tone="protect">{uiText("已保护")}</Chip>}
-                    <span className="decision__snippet-text" title={snippetText}>{snippetText}</span>
-                  </span>
-                  <span className="decision__chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                </button>
-
-                <div className="decision__quickacts">
-                  {!processed && !d.hardProtected && d.action !== 'KEEP_PROTECTED' && <>
-                    <button type="button" className="btn decision__quick-choice decision__quick-choice--apply" disabled={busy} onClick={()=>set(d.id,true)}>{uiText(d.action==='REPLACE_AUDIO'?'使用新录音':'使用修改后的')}</button>
-                    <button type="button" className="btn decision__quick-choice" disabled={busy} onClick={()=>set(d.id,false)}>{uiText(d.action==='REPLACE_AUDIO'?'保留原录音':'保留修改前')}</button>
-                  </>}
-                  {processed && <button type="button" className="btn decision__reopen" disabled={busy} aria-label={uiText("撤销片段 {0} 的决定", [decisionNumbers.get(d.id)])} title={uiText("撤销此决定，重新选择删除或保留")} onClick={() => {
-                    set(d.id, null)
-                    setFilter('all')
-                    setExpandedDecisions(new Set([d.id]))
-                  }}>↶ {uiText("撤销决定")}</button>}
-                </div>
-
-                {expanded && (
-                  <div className="decision__detail">
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      {d.hardProtected && <Chip tone="protect">{uiText("需先解除保护")}</Chip>}
-                      <span className="mono" style={{ fontSize: 'var(--step--1)', color: 'var(--text-faint)' }}>
-                        {d.source === 'transcript_rule' ? uiText("文字规则建议") : d.confidence.toFixed(2)}
-                      </span>
-                    </div>
-                    {contextPreview?.decisionId===d.id&&<div className={`decision__preview-status is-${contextPreview.status}`} role="status" aria-live="polite"><div className="decision__preview-status-line"><span className="decision__preview-dot"/>{contextPreview.mode==='splice'?(contextPreview.status==='playing'?uiText("正在试听删后衔接"):contextPreview.status==='done'?uiText("删后衔接试听完成"):uiText("删后衔接试听已暂停")):contextPreview.status==='playing'?uiText("正在试听上下文"):contextPreview.status==='done'?uiText("上下文试听完成"):uiText("上下文试听已暂停")} <span>{tc(contextPreview.currentMs)} / {tc(contextPreview.endMs)}</span></div><progress max="1" value={Math.min(1,Math.max(0,(contextPreview.currentMs-contextPreview.startMs)/Math.max(1,contextPreview.endMs-contextPreview.startMs)))}/></div>}
-                    <div className="decision__context-comparison" aria-label={uiText("删除前后语境") }>
-                      <span><small>{uiText("前文")}</small><span>{beforeText||'…'}</span></span><b aria-hidden="true">→</b><span className="is-cut"><small>{uiText("拟删")}</small><s>{removedText}</s></span><b aria-hidden="true">→</b><span><small>{uiText("后文")}</small><span>{afterText||'…'}</span></span>
-                    </div>
-                    <details className="decision__reason"><summary>{uiText("识别说明")}</summary><p className="decision__why">{uiText(d.reason)}</p></details>
-                    {d.replacementVersionId && <>
-                      <p className="card__hint">{uiText("新录音")}{((d.replacementDurationMs ?? 0) / 1000).toFixed(3)}{uiText("秒 ·")}{d.accepted ? uiText("已应用，可撤销恢复原片段") : uiText("未应用")}</p>
-                      <audio aria-label={uiText("已保存的重录试听")} controls preload="none" src={api.audioUrl(sessionId, d.replacementVersionId)}
-                        onPlay={(event) => { pauseOtherReviewAudio(event); setPreviewDecisionId(d.id) }}
-                        onPause={() => setPreviewDecisionId((id) => (id === d.id ? null : id))}
-                        style={{ width: '100%', minWidth: 0 }} />
-                      <button className="btn" disabled={busy} onClick={() => set(d.id, !d.accepted)}>{d.accepted ? uiText("撤销重录") : uiText("使用此重录")}</button>
-                    </>}
-                    <div className="decision__acts">
-                      <button className="btn btn--primary decision__preview-button" disabled={!source} onClick={() => {
-                        const range = sentenceRangeForDecision(d)
-                        previewRange(range.startMs, range.endMs, d.id)
-                      }}>▶ {uiText(contextPreview?.decisionId===d.id&&contextPreview.status==='playing'?"重新试听上下文":"试听上下文")}</button>
-                      {d.action.startsWith('DELETE_')&&<button className="btn" disabled={!source} onClick={()=>{const range=sentenceRangeForDecision(d);previewRange(range.startMs,range.endMs,d.id,{startMs:d.startMs,endMs:d.endMs})}}>⇥ {uiText("试听删后衔接")}</button>}
-                      {!d.hardProtected && d.action !== 'KEEP_PROTECTED' && <button className="btn" disabled={busy || !ready || asrRunning} onClick={() => openRetake(d.startMs, d.endMs, d.text)}>{uiText("重录这段")}</button>}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          })}
+          {shown.map((d) => <DecisionRow key={d.id} d={d} decisions={decisions} transcript={transcript} expandedDecisions={expandedDecisions} hoveredDecisionId={hoveredDecisionId} previewDecisionId={previewDecisionId} decisionNumbers={decisionNumbers} busy={busy} ready={ready} asrRunning={asrRunning} source={source} sessionId={sessionId} contextPreview={contextPreview} set={set} toggleDecisionDetail={toggleDecisionDetail} focusDecisionPosition={focusDecisionPosition} setHoveredDecisionId={setHoveredDecisionId} setFilter={setFilter} setExpandedDecisions={setExpandedDecisions} pauseOtherReviewAudio={pauseOtherReviewAudio} setPreviewDecisionId={setPreviewDecisionId} sentenceRangeForDecision={sentenceRangeForDecision} previewRange={previewRange} openRetake={openRetake} />)}
           </div>
           <div className="review-step-footer"><div className="review-step-footer__summary">{pending.length>0?<span className="is-pending">{uiText("还有 {0} 条建议待确认；未确认项不会加入成片。",[pending.length])}</span>:confirmedCutStats.count>0?<span>{uiText("预计缩短 {0} · 已删 {1} 处",[dur(confirmedCutStats.durationMs),confirmedCutStats.count])}</span>:<span>{uiText("当前将完整保留原音")}</span>}{rendered?.stale&&<span className="is-stale">{uiText("成片需要重新生成")}</span>}</div><button className="btn btn--primary" disabled={busy||!ready} onClick={proceedToOutput}>{uiText(outputActionLabel,pending.length?[pending.length]:undefined)}</button></div>
         </Card>
