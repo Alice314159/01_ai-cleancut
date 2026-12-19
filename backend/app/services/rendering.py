@@ -123,6 +123,57 @@ def timeline_for_pieces(pieces, rate):
     return timeline
 
 
+# Cut edges come from estimated transcript word times. With smoothing on, each edge may move
+# up to this far to the quietest nearby spot, so a cut lands in a pause instead of mid-word.
+SNAP_WINDOW_MS = 40
+SNAP_FRAME_MS = 5
+# Only move an edge when the quiet spot is clearly quieter than the original edge.
+SNAP_MIN_GAIN = 0.5
+
+
+def _frame_levels(audio, start: int, end: int, frame: int) -> np.ndarray:
+    """RMS level of consecutive `frame`-sample frames in [start, end) over all channels.
+
+    Channels are not summed first: out-of-phase stereo would cancel and look silent."""
+    audio.setpos(start)
+    data = audio.readframes(end - start)
+    channels = audio.getnchannels()
+    pcm = np.frombuffer(data, dtype='<i2').reshape(-1, channels).astype(np.float32)
+    count = len(pcm) // frame
+    if count == 0:
+        return np.zeros(0, dtype=np.float32)
+    return np.sqrt(np.mean(pcm[:count * frame].reshape(count, frame * channels) ** 2, axis=1))
+
+
+def _snap_edge(audio, edge: int, low: int, high: int, rate: int) -> int:
+    """Move one cut edge within [low, high] to the quietest frame, if clearly quieter."""
+    frame = max(1, round(rate * SNAP_FRAME_MS / 1000))
+    reach = round(rate * SNAP_WINDOW_MS / 1000)
+    lo, hi = max(low, edge - reach), min(high, edge + reach)
+    if hi - lo < 2 * frame:
+        return edge
+    levels = _frame_levels(audio, lo, hi, frame)
+    if not len(levels):
+        return edge
+    here = levels[min(len(levels) - 1, max(0, (edge - lo) // frame))]
+    best = int(np.argmin(levels))
+    if levels[best] > SNAP_MIN_GAIN * here:
+        return edge
+    return min(hi, max(lo, lo + best * frame + frame // 2))
+
+
+def snap_cuts(audio, removed: list[tuple[int, int]], frames: int, rate: int) -> list[tuple[int, int]]:
+    """Snap sorted, non-overlapping sample cuts to nearby quiet points, keeping their order."""
+    snapped: list[tuple[int, int]] = []
+    for index, (start, end) in enumerate(removed):
+        previous_end = snapped[-1][1] if snapped else 0
+        next_start = removed[index + 1][0] if index + 1 < len(removed) else frames
+        new_start = start if start == 0 else _snap_edge(audio, start, previous_end, end - 1, rate)
+        new_end = end if end == frames else _snap_edge(audio, end, new_start + 1, next_start, rate)
+        snapped.append((new_start, new_end))
+    return snapped
+
+
 def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], smooth_cuts: bool = False) -> RenderedAudio:
     # Decode to temporary PCM on disk, avoiding a full recording held in memory.
     with tempfile.TemporaryDirectory(prefix=".render-", dir=destination.parent) as temp:
@@ -142,6 +193,8 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                 removed = [(round(start * rate / 1000), round(end * rate / 1000)) for start, end in cuts]
                 if any(not 0 <= start < end <= frames for start, end in removed):
                     raise RenderInputError("删除区间超出源文件的实际采样范围")
+                if smooth_cuts and audio.getsampwidth() == 2:
+                    removed = snap_cuts(audio, removed, frames, rate)
                 retained: list[tuple[int, int]] = []
                 cursor = 0
                 for start, end in removed:

@@ -258,7 +258,9 @@ def test_unready_and_unknown_sessions_are_rejected(client, isolated_backend):
     assert client.get('/api/sessions/missing/render').status_code == 404
 
 
-def test_smooth_cuts_preserve_timeline_channels_and_untouched_samples(client, recording):
+def test_smooth_cuts_preserve_timeline_channels_and_untouched_samples(client, recording, monkeypatch):
+    # Fades only; edge snapping to pauses is covered by the snap tests below.
+    monkeypatch.setattr(rendering, 'SNAP_WINDOW_MS', 0)
     session_id, _, samples, _ = recording
     client.post(f'/api/sessions/{session_id}/decisions', json={'startMs': 500, 'endMs': 1000})
     response = client.post(f'/api/sessions/{session_id}/render', json={'smoothCuts': True})
@@ -354,3 +356,34 @@ def test_enhancement_restart_cleanup_preserves_completed_versions(recording, iso
         assert rendering.validate_session(db, session_id).id == session_id
         assert rendering.render_source(db, session_id).id == source_id
     assert path.read_bytes() == original
+
+
+def _tone_with_pause(path, rate=48000):
+    t = np.arange(rate * 2) / rate
+    samples = 0.4 * np.sin(2 * np.pi * 200 * t)
+    pause = slice(int(1.000 * rate), int(1.030 * rate))   # 30 ms pause right after the cut's end
+    samples[pause] = 0
+    pcm = np.rint(samples * 32767).astype('<i2')
+    with wave.open(str(path), 'wb') as audio:
+        audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(rate); audio.writeframes(pcm.tobytes())
+    return pcm
+
+
+def test_smooth_cuts_snap_edge_into_nearby_pause(tmp_path):
+    source, target = tmp_path / 'in.wav', tmp_path / 'out.wav'
+    _tone_with_pause(source)
+    # The transcript says the word ends at 985 ms; the real pause starts at 1000 ms.
+    result = rendering.write_render(source, target, [(500, 985)], smooth_cuts=True)
+    end = result.timeline[1]['source_start_frame']
+    assert 48000 <= end < int(1.030 * 48000)
+    # Without smoothing the edge stays exactly where the decision put it.
+    plain = rendering.write_render(source, tmp_path / 'plain.wav', [(500, 985)])
+    assert plain.timeline[1]['source_start_frame'] == round(0.985 * 48000)
+
+
+def test_snap_keeps_edge_when_nothing_is_quieter(tmp_path):
+    source, target = tmp_path / 'in.wav', tmp_path / 'out.wav'
+    _tone_with_pause(source)
+    result = rendering.write_render(source, target, [(300, 600)], smooth_cuts=True)
+    assert result.timeline[1]['source_start_frame'] == round(0.6 * 48000)
+    assert result.timeline[0]['source_end_frame'] == round(0.3 * 48000)
