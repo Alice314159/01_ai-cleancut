@@ -99,3 +99,49 @@ def test_bulk_reject_only_pending_unprotected_rules(isolated_backend, source):
         assert [d['accepted'] for d in response.json()] == [c[-1] for c in cases]
         assert client.post(url).json() == response.json()
         assert client.post('/api/sessions/missing/decisions/reject-suggestions').status_code == 404
+
+
+def timed(*clauses, gap=500):
+    """Tokens for whole clauses with a pause between them: [(text, duration_ms), ...]."""
+    tokens, t = [], 0
+    for text, length in clauses:
+        tokens.append(NS(text=text, start_ms=t, end_ms=t + length))
+        t += length + gap
+    return tokens
+
+
+def test_reread_sentence_keeps_last_take():
+    tokens = timed(('我们今天来讲一下剪辑。', 2000), ('我们今天来讲讲剪辑，', 2000), ('先看第一步。', 1500))
+    result = suggestions.candidates(tokens, 10000)
+    assert len(result) == 1
+    assert result[0]['action'] == 'DELETE_REPETITION'
+    # The first take goes; the deletion stops shortly before the kept take starts.
+    assert (result[0]['start_ms'], result[0]['end_ms']) == (0, 2500 - suggestions.RETAKE_KEEP_PAUSE_MS)
+    assert '重读' in result[0]['reason']
+
+
+def test_false_start_and_english_reread():
+    false_start = timed(('我们，', 400), ('我们今天来讲一下剪辑。', 2000))
+    assert [(c['start_ms'], c['text']) for c in suggestions.candidates(false_start, 5000)] == [(0, '我们，')]
+    english = timed(("So today we're going to,", 1500), ('so today we are going to talk about editing.', 2500))
+    assert len(suggestions.candidates(english, 6000)) == 1
+
+
+def test_three_takes_keep_only_the_last():
+    tokens = timed(('这个功能非常好用，', 1500), ('这个功能非常的好用，', 1500), ('这个功能真的非常好用。', 1500))
+    result = suggestions.candidates(tokens, 6000)
+    assert [c['start_ms'] for c in result] == [0, 2000]
+
+
+@pytest.mark.parametrize('clauses', [
+    (('我喜欢猫，', 1000), ('我喜欢狗。', 1000)),            # parallel clauses, not a re-read
+    (('价格很便宜，', 1000), ('质量也很好。', 1000)),
+    (('对，', 300), ('对的。', 500)),                      # too short to judge
+])
+def test_different_clauses_are_not_rereads(clauses):
+    assert suggestions.candidates(timed(*clauses), 5000) == []
+
+
+def test_reread_needs_takes_close_together():
+    tokens = timed(('我们今天来讲一下剪辑。', 2000), ('我们今天来讲一下剪辑。', 2000), gap=suggestions.RETAKE_MAX_GAP_MS + 1)
+    assert suggestions.candidates(tokens, 12000) == []

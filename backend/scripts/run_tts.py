@@ -89,13 +89,20 @@ def speakable(text):
 
 def write_pcm16(output, samples, rate):
     """Write model float audio as PCM16 without clipping: NaN/inf become silence, overs are scaled down."""
+    import wave
     import numpy as np
-    import soundfile as sf
     samples = np.nan_to_num(np.asarray(samples, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
     peak = float(np.max(np.abs(samples))) if samples.size else 0.0
     if peak > 0.98:
         samples = samples * (0.98 / peak)
-    sf.write(output, samples, rate, subtype='PCM_16')
+    # Standard-library WAV writer: no soundfile/libsndfile needed in the backend environment.
+    frames = samples.reshape(len(samples), -1) if samples.ndim > 1 else samples.reshape(-1, 1)
+    pcm = np.rint(frames * 32767).astype('<i2')
+    with wave.open(str(output), 'wb') as audio:
+        audio.setnchannels(pcm.shape[1])
+        audio.setsampwidth(2)
+        audio.setframerate(int(rate))
+        audio.writeframes(pcm.tobytes())
 
 
 def load_engine(request):

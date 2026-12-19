@@ -235,11 +235,52 @@ def _istft(spectrum: np.ndarray, window: np.ndarray, hop: int, out_len: int) -> 
     return out[:out_len].astype(np.float32)
 
 
+def _denoise_frame(sample_rate: int) -> tuple[int, int]:
+    frame_len = 2 ** round(np.log2(1024 * sample_rate / ANALYSIS_SAMPLE_RATE))
+    return frame_len, frame_len // 4
+
+
+# 整段录音里能量最低的这部分帧视为噪声（停顿、换气间隙）。
+NOISE_FRAME_FRACTION = 0.1
+
+
+def estimate_noise_profile(blocks, sample_rate: int, fraction: float = NOISE_FRAME_FRACTION) -> np.ndarray | None:
+    """从整段录音估一次噪声幅度谱：取全局能量最低的 fraction 比例帧的平均幅度谱。
+
+    blocks 是一个可重复调用的函数，每次调用返回同一组单声道分块的迭代器；
+    分两遍读取（先找能量阈值，再累加低能量帧），内存只和帧数成正比，不和录音时长的样本数成正比。
+    太短无法估计时返回 None，交给 spectral_subtract_denoise 按块估计。
+    """
+    frame_len, hop = _denoise_frame(sample_rate)
+    energies = []
+    for block in blocks():
+        if len(block) < sample_rate // 2:
+            continue
+        spectrum, _ = _stft(block, frame_len, hop)
+        energies.append(np.mean(np.abs(spectrum) ** 2, axis=1))
+    if not energies:
+        return None
+    energies = np.concatenate(energies)
+    threshold = np.quantile(energies, fraction)
+    total, count = None, 0
+    for block in blocks():
+        if len(block) < sample_rate // 2:
+            continue
+        magnitude = np.abs(_stft(block, frame_len, hop)[0])
+        quiet = magnitude[np.mean(magnitude ** 2, axis=1) <= threshold]
+        if len(quiet):
+            summed = quiet.sum(axis=0)
+            total = summed if total is None else total + summed
+            count += len(quiet)
+    return (total / count).astype(np.float32) if count else None
+
+
 def spectral_subtract_denoise(
     samples: np.ndarray,
     sample_rate: int = ANALYSIS_SAMPLE_RATE,
     over_subtraction: float = 1.8,
     spectral_floor: float = 0.05,
+    noise_profile: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     经典谱减法降噪（Boll, 1979 的简化版），真实信号处理，不是神经网络降噪：
@@ -249,20 +290,24 @@ def spectral_subtract_denoise(
       4. 逆变换、重叠相加拼回时域信号
 
     效果比不上神经网络降噪器，但降噪量和保留度都是真实计算出来的，不是编的数字。
+
+    noise_profile：调用方已经从整段录音估好的噪声幅度谱（见 estimate_noise_profile）。
+    长录音分块处理时必须传入，否则每块各自把最安静的 20% 帧当噪声：
+    连续说话的块会把人声当噪声减掉，块与块之间降噪力度也会忽强忽弱。
     """
     if len(samples) < sample_rate // 2:
         return samples.copy()
 
-    frame_len = 2 ** round(np.log2(1024 * sample_rate / ANALYSIS_SAMPLE_RATE))
-    hop = frame_len // 4
+    frame_len, hop = _denoise_frame(sample_rate)
     spectrum, window = _stft(samples, frame_len, hop)
     magnitude = np.abs(spectrum)
     phase = np.angle(spectrum)
 
-    frame_energy = np.mean(magnitude**2, axis=1)
-    noise_frame_count = max(1, int(len(frame_energy) * 0.2))
-    noise_frame_idx = np.argsort(frame_energy)[:noise_frame_count]
-    noise_profile = np.mean(magnitude[noise_frame_idx], axis=0)  # [bins]
+    if noise_profile is None:
+        frame_energy = np.mean(magnitude**2, axis=1)
+        noise_frame_count = max(1, int(len(frame_energy) * 0.2))
+        noise_frame_idx = np.argsort(frame_energy)[:noise_frame_count]
+        noise_profile = np.mean(magnitude[noise_frame_idx], axis=0)  # [bins]
 
     subtracted = magnitude - over_subtraction * noise_profile[np.newaxis, :]
     floor = spectral_floor * magnitude
@@ -672,6 +717,20 @@ def enhance_native(source: Path, destination: Path, mode: str) -> tuple[int, int
             # Bound FFT working memory independently of the recording length.
             window_frames = max(120000, rate // 2)
             overlap = min(rate // 50, window_frames // 4)
+
+            def channel_blocks(channel):
+                def read():
+                    position = 0
+                    while position < frames:
+                        stop = min(frames, position + window_frames)
+                        original.setpos(position)
+                        raw = original.readframes(stop - position)
+                        yield (np.frombuffer(raw, dtype='<i2').reshape(-1, channels)[:, channel].astype(np.float32) / 32768)
+                        position = stop
+                return read
+
+            # One noise estimate per channel for the whole recording, shared by every window.
+            profiles = [estimate_noise_profile(channel_blocks(channel), rate) for channel in range(channels)]
             cursor = 0
             tail = None
             written = 0
@@ -683,7 +742,7 @@ def enhance_native(source: Path, destination: Path, mode: str) -> tuple[int, int
                     raise DecodeError('source audio is incomplete')
                 block = np.frombuffer(raw, dtype='<i2').reshape(-1, channels).astype(np.float32) / 32768
                 for channel in range(channels):
-                    block[:, channel] = spectral_subtract_denoise(block[:, channel], rate, factor)
+                    block[:, channel] = spectral_subtract_denoise(block[:, channel], rate, factor, 0.05, profiles[channel])
                 if tail is not None:
                     count = len(tail)
                     alpha = np.linspace(0, 1, count, dtype=np.float32)[:, None]

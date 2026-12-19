@@ -346,3 +346,34 @@ def test_block_statistics_include_partial_tail_and_match_direct_measurements():
     assert result.integrated_lufs == round(audio_analysis._dbfs(rms) - 3, 1)
     assert result.true_peak_dbtp == 0
     assert result.clipping_ratio == round(123 / len(samples), 4)
+
+
+def test_native_enhancement_estimates_noise_from_whole_recording(tmp_path):
+    """Continuous speech filling a whole processing window must not be taken for noise."""
+    import wave
+    rate = 16000
+    rng = np.random.default_rng(7)
+    seconds = 20
+    t = np.arange(rate * seconds) / rate
+    noise = 0.02 * rng.standard_normal(len(t))
+    voice = np.where(t < 8, 0.3 * np.sin(2 * np.pi * 300 * t), 0.0)  # first window is all "speech"
+    pcm = np.rint(np.clip(voice + noise, -1, 1) * 32767).astype('<i2')
+    source, output = tmp_path / 'source.wav', tmp_path / 'enhanced.wav'
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((1, 2, rate, 0, 'NONE', 'not compressed')); audio.writeframes(pcm.tobytes())
+    audio_analysis.enhance_native(source, output, 'balanced')
+    with wave.open(str(output), 'rb') as audio:
+        result = np.frombuffer(audio.readframes(audio.getnframes()), dtype='<i2').astype(np.float32) / 32768
+
+    def band_level(samples, low, high):
+        spectrum = np.abs(np.fft.rfft(samples))
+        freqs = np.fft.rfftfreq(len(samples), 1 / rate)
+        return float(np.sqrt(np.mean(spectrum[(freqs >= low) & (freqs <= high)] ** 2)))
+
+    speech = slice(rate, 6 * rate)
+    original = pcm.astype(np.float32) / 32768
+    # The 300 Hz voice keeps nearly all of its level ...
+    assert band_level(result[speech], 290, 310) > 0.9 * band_level(original[speech], 290, 310)
+    # ... while the noise-only part is clearly quieter.
+    quiet = slice(10 * rate, 19 * rate)
+    assert np.sqrt(np.mean(result[quiet] ** 2)) < 0.5 * np.sqrt(np.mean(original[quiet] ** 2))

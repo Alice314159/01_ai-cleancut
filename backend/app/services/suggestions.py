@@ -1,4 +1,5 @@
-"""Literal transcript rules, never automatic deletion or semantic judgments."""
+"""Transcript rules for review suggestions, never automatic deletion or semantic judgments."""
+from difflib import SequenceMatcher
 import unicodedata
 
 from sqlalchemy import text
@@ -7,13 +8,89 @@ from app.models import EditDecision, RecordingSession, TranscriptToken, Transcri
 from app.services.transcription import ACTIVE_STATUSES, source_for_session
 
 
+def _normalize(text):
+    return ''.join(c for c in unicodedata.normalize('NFKC', text).casefold() if c.isalnum())
+
+
 def candidates(tokens, duration_ms):
+    """All review suggestions in time order: literal repeats and fillers first, then
+    re-read clauses that do not overlap them."""
+    literal = list(_literal_candidates(tokens, duration_ms))
+    retakes = [c for c in _retake_candidates(tokens, duration_ms)
+               if not any(c['start_ms'] < o['end_ms'] and o['start_ms'] < c['end_ms'] for o in literal)]
+    return sorted(literal + retakes, key=lambda c: c['start_ms'])
+
+
+# Clause boundaries: punctuation restored from the segment text, or a clear pause.
+_CLAUSE_END = set('，。！？；：,.!?;:…')
+_CLAUSE_PAUSE_MS = 700
+# Re-read detection limits. The second take must start soon after the first one.
+RETAKE_MAX_GAP_MS = 3000
+RETAKE_MAX_SPAN_MS = 15000
+RETAKE_MIN_CHARS = 2
+RETAKE_FULL_MIN_CHARS = 4
+RETAKE_SIMILARITY = 0.8
+# Leave a short natural pause before the kept take instead of butting it against earlier speech.
+RETAKE_KEEP_PAUSE_MS = 150
+
+
+def _clauses(tokens):
+    """Split timed tokens into clauses: (first index, last index, normalized text)."""
+    clauses, start = [], 0
+    for i, token in enumerate(tokens):
+        last = i == len(tokens) - 1
+        ends = token.text.rstrip()[-1:] in _CLAUSE_END
+        pause = not last and tokens[i + 1].start_ms - token.end_ms > _CLAUSE_PAUSE_MS
+        if last or ends or pause:
+            clauses.append((start, i, _normalize(''.join(t.text for t in tokens[start:i + 1]))))
+            start = i + 1
+    return clauses
+
+
+def _is_retake(first, second):
+    """True when `second` re-reads `first`: a near-identical clause, or `first` is a false
+    start that `second` begins again (e.g. "我们今天来讲" then "我们今天来讲一下剪辑")."""
+    if len(first) < RETAKE_MIN_CHARS:
+        return False
+    if second.startswith(first) and len(second) > len(first):
+        return True
+    if len(first) < RETAKE_FULL_MIN_CHARS:
+        return False
+    head = second[:len(first) + 2]
+    return max(SequenceMatcher(None, first, head).ratio(),
+               SequenceMatcher(None, first, second).ratio()) >= RETAKE_SIMILARITY
+
+
+def _retake_candidates(tokens, duration_ms):
+    """Suggest deleting earlier takes of a clause that the speaker read again, keeping the last.
+
+    Matching is fuzzy (similar characters, not identical text), so wording that only looks
+    alike can be flagged; every suggestion stays pending until the user listens and confirms.
+    """
+    if any(t.end_ms is None or not 0 <= t.start_ms < t.end_ms <= duration_ms for t in tokens):
+        return
+    clauses = _clauses(tokens)
+    for (a0, a1, first), (b0, b1, second) in zip(clauses, clauses[1:]):
+        gap = tokens[b0].start_ms - tokens[a1].end_ms
+        if not 0 <= gap <= RETAKE_MAX_GAP_MS or tokens[b1].end_ms - tokens[a0].start_ms > RETAKE_MAX_SPAN_MS:
+            continue
+        if not _is_retake(first, second):
+            continue
+        start, kept = tokens[a0].start_ms, tokens[b0].start_ms
+        end = max(tokens[a1].end_ms, kept - RETAKE_KEEP_PAUSE_MS)
+        yield dict(start_ms=start, end_ms=end, action='DELETE_REPETITION',
+                   text=''.join(t.text for t in tokens[a0:a1 + 1]),
+                   reason=f'疑似说错后重读：这一句和 {kept / 1000:.3f} 秒起的下一句很像，建议删掉前一遍、保留后一遍。'
+                          '文字相近不一定是重读，请试听确认。')
+
+
+def _literal_candidates(tokens, duration_ms):
     """Detect adjacent repeated transcript spans (from a repeated word through a full sentence).
 
     These are review suggestions only. Matching is literal after punctuation/Unicode
     normalization; semantic paraphrases must not be deleted automatically.
     """
-    normalized = [''.join(c for c in unicodedata.normalize('NFKC', t.text).casefold() if c.isalnum()) for t in tokens]
+    normalized = [_normalize(t.text) for t in tokens]
 
     def valid(start, end):
         group = tokens[start:end]
