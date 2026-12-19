@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import CORS_ORIGINS
 from app.lifecycle import lifespan
+from app.pairing import PairingCodeMiddleware
 from app.routers import (
     dialogue,
     documents,
@@ -19,6 +20,9 @@ from app.routers import (
 
 app = FastAPI(title="AI CleanCut API", version="2.1.0", lifespan=lifespan)
 
+# Added before CORS so CORS stays outermost: refusals still carry CORS headers and
+# preflight requests are answered without the pairing code.
+app.add_middleware(PairingCodeMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,

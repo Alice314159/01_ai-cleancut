@@ -25,6 +25,7 @@ public class MainActivity extends Activity {
     private PermissionRequest microphone;
     private ValueCallback<Uri[]> chooser;
     private String backend;
+    private String pairing;
     private TextView status;
     private File exportFile;
     private boolean exportPicking;
@@ -33,6 +34,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         backend = getPreferences(MODE_PRIVATE).getString("backend", "http://10.0.2.2:8001");
+        pairing = getPreferences(MODE_PRIVATE).getString("pairing", "");
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(0xff090b1d);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
@@ -54,7 +56,7 @@ public class MainActivity extends Activity {
                     try {
                         String html;
                         try (InputStream input = getAssets().open(request.getUrl().getPath().endsWith("offline.html") ? "offline.html" : "index.html")) { html = new String(read(input, 5 * 1024 * 1024), StandardCharsets.UTF_8); }
-                        String script = "<script>window.__CLEANCUT_API_BASE__=" + JSONObject.quote(backend).replace("</", "<\\/") + ";window.__CLEANCUT_MOBILE__=true;</script>";
+                        String script = "<script>window.__CLEANCUT_API_BASE__=" + JSONObject.quote(apiBase()).replace("</", "<\\/") + ";window.__CLEANCUT_MOBILE__=true;</script>";
                         html = html.replace("<head>", "<head>" + script);
                         return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
                     } catch (IOException error) { return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream("页面资源缺失".getBytes(StandardCharsets.UTF_8))); }
@@ -65,7 +67,7 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (!request.isForMainFrame()) return false;
                 if (uri.toString().startsWith(ORIGIN + "/")) return false;
-                if (uri.toString().startsWith(backend + "/api/") && uri.getPath() != null && (uri.getPath().endsWith("/export") || "true".equals(uri.getQueryParameter("download")))) {
+                if (uri.toString().startsWith(apiBase() + "/api/") && uri.getPath() != null && (uri.getPath().endsWith("/export") || "true".equals(uri.getQueryParameter("download")))) {
                     download(uri.toString(), "application/octet-stream", null); return true;
                 }
                 if ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) {
@@ -132,19 +134,30 @@ public class MainActivity extends Activity {
         if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null || (uri.getPath() != null && !uri.getPath().isEmpty()) || uri.getPort() == 0 || uri.getPort() > 65535) throw new Exception("请输入完整的服务器根地址，例如 http://192.168.1.10:8001");
         return value;
     }
+    /** The backend requires its pairing code as a path prefix (see backend/app/pairing.py). */
+    private static String apiBase(String root, String code) { return code.isEmpty() ? root : root + "/p/" + code; }
+    private String apiBase() { return apiBase(backend, pairing); }
+    private static String validatedCode(String raw) throws Exception {
+        String value = raw.trim();
+        if (!value.isEmpty() && !value.matches("[A-Za-z0-9]{6,64}")) throw new Exception("配对码是电脑终端显示的 6 位以上字母或数字");
+        return value;
+    }
     private void connection() {
         EditText address = new EditText(this); address.setSingleLine(true); address.setText(backend); address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(32, 12, 32, 12);
-        TextView help = new TextView(this); help.setText("手机与电脑需连接同一网络，电脑运行 mobile/start-backend.sh。填写电脑的局域网地址。模拟器用 10.0.2.2；USB adb reverse 可用 127.0.0.1。\n修改连接会重新载入页面，请先停止录音。声音处理在该电脑执行。"); panel.addView(help); panel.addView(address);
+        TextView help = new TextView(this); help.setText("手机与电脑需连接同一网络，电脑运行 mobile/start-backend.sh。填写电脑的局域网地址和终端里显示的配对码。模拟器用 10.0.2.2；USB adb reverse 可用 127.0.0.1。\n修改连接会重新载入页面，请先停止录音。声音处理在该电脑执行。"); panel.addView(help); panel.addView(address);
+        EditText code = new EditText(this); code.setSingleLine(true); code.setHint("配对码（电脑终端里显示）"); code.setText(pairing); code.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD); panel.addView(code);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("连接 CleanCut 后端").setView(panel).setPositiveButton("检测并连接", null).setNegativeButton("稍后", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            final String selected;
+            final String selected, selectedCode;
             try { selected = validated(address.getText().toString()); } catch (Exception error) { address.setError(error.getMessage()); return; }
+            try { selectedCode = validatedCode(code.getText().toString()); } catch (Exception error) { code.setError(error.getMessage()); return; }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false); status.setText("检测连接…");
             new Thread(() -> {
                 String failure = null; HttpURLConnection connection = null;
                 try {
-                    connection = (HttpURLConnection) new URL(selected + "/api/health").openConnection(); connection.setConnectTimeout(5000); connection.setReadTimeout(5000); connection.setInstanceFollowRedirects(false);
+                    connection = (HttpURLConnection) new URL(apiBase(selected, selectedCode) + "/api/health").openConnection(); connection.setConnectTimeout(5000); connection.setReadTimeout(5000); connection.setInstanceFollowRedirects(false);
+                    if (connection.getResponseCode() == 401) throw new IOException("配对码不对或没有填写");
                     if (connection.getResponseCode() != 200) throw new IOException("健康检查返回 " + connection.getResponseCode());
                     String content;
                     try (InputStream input = connection.getInputStream()) { content = new String(read(input, 4096), StandardCharsets.UTF_8); }
@@ -153,13 +166,13 @@ public class MainActivity extends Activity {
                 final String message = failure;
                 runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return; dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                     if (message != null) { status.setText("未连接 · 请检查电脑后端"); address.setError("连接失败：" + message); }
-                    else { backend = selected; getPreferences(MODE_PRIVATE).edit().putString("backend", selected).apply(); status.setText("已连接 · " + Uri.parse(selected).getHost()); dialog.dismiss(); web.loadUrl(ORIGIN + "/index.html"); }
+                    else { backend = selected; pairing = selectedCode; getPreferences(MODE_PRIVATE).edit().putString("backend", selected).putString("pairing", selectedCode).apply(); status.setText("已连接 · " + Uri.parse(selected).getHost()); dialog.dismiss(); web.loadUrl(ORIGIN + "/index.html"); }
                 });
             }, "cleancut-health").start();
         })); dialog.show();
     }
     private void download(String url, String mime, String disposition) {
-        if (!url.startsWith(backend + "/api/")) { Toast.makeText(this, "请使用电脑网页下载此文件", Toast.LENGTH_LONG).show(); return; }
+        if (!url.startsWith(apiBase() + "/api/")) { Toast.makeText(this, "请使用电脑网页下载此文件", Toast.LENGTH_LONG).show(); return; }
         try {
             String name = URLUtil.guessFileName(url, disposition, mime);
             if (url.contains("format=zip")) name = "CleanCut-roles.zip";
