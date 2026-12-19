@@ -7,7 +7,7 @@ from app.db import get_db
 from app.models import EnhancementJob, RecordingSession, VoiceProtectionMetric
 from app.models import Warning as WarningModel
 from app.schemas import CreateEnhancementIn, EnhancementJobOut, VoiceProtectionMetricOut, WarningOut
-from app.services.stub_pipeline import run_enhancement
+from app.services.capture_pipeline import run_enhancement
 
 router = APIRouter(prefix="/api/sessions/{session_id}/enhancement", tags=["enhancement"])
 

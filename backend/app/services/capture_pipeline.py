@@ -1,6 +1,5 @@
-"""录音分析、谱减法增强与声学候选复核；剪辑渲染在 rendering.py。"""
+"""录音停止后的分析、谱减法增强与录制中的实时质量检测；剪辑渲染在 rendering.py。"""
 import asyncio
-from weakref import WeakValueDictionary
 from pathlib import Path
 
 import numpy as np
@@ -10,9 +9,7 @@ from app import config, db as db_module
 from app.models import (
     AudioQualityReport,
     AudioVersion,
-    EditDecision,
     EnhancementJob,
-    LiveSignal,
     QualityEvent,
     RecordingSession,
     RoleAssignment,
@@ -28,12 +25,6 @@ _auto_transcription_tasks: set[asyncio.Task] = set()
 
 # 增强任务处于这几个状态时视为"活动中"；用于重启恢复和删除会话前的活动任务检查。
 ACTIVE_ENHANCEMENT_STATUSES = ("QUEUED", "PROCESSING", "QUALITY_CHECKING")
-
-SIGNAL_TO_ACTION = {
-    "filler": "DELETE_FILLER",
-    "stutter": "DELETE_STUTTER",
-    "repetition": "DELETE_REPETITION",
-}
 
 # 保留离线流水线任务的强引用，并按 session 去重。WS stop、HTTP 兜底 stop 或客户端重试
 # 都可能几乎同时触发；同一会话只能生成一套 original/quality/roles 数据。
@@ -226,7 +217,6 @@ async def run_enhancement(job_id: str) -> None:
             ("artifact_score", "伪影评分", vp.artifact_score, "score", "<=0.15", vp.artifact_score <= 0.15, False),
         ]
         noise_reduction_db = vp.noise_reduction_db
-        await generate_decisions(session_id)
         for key, label, value, unit, target, passed, hard in metrics:
             db.add(
                 VoiceProtectionMetric(
@@ -306,120 +296,7 @@ async def run_enhancement(job_id: str) -> None:
         db.close()
 
 
-_decision_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-
-
-async def generate_decisions(session_id: str) -> None:
-    lock = _decision_locks.setdefault(session_id, asyncio.Lock())
-    async with lock:
-        await _generate_decisions(session_id)
-
-
-async def _generate_decisions(session_id: str) -> None:
-    """
-    把录制期间收集的 LiveSignal 提升成正式的 EditDecision（ADR-053：实时信号只是提示，
-    真正的裁剪判定在这一步、基于完整上下文重新计算）。
-
-    对 repetition/stutter 这两类信号，这里会用真实的声学自相似度（见
-    audio_analysis.find_best_self_similarity）做一次复核——检查目标片段前面是不是真的
-    出现过一段声学上很像的音频，而不是原样相信模拟阶段生成的置信度。相似度不够高的
-    会被标记失效，不会产生剪辑决策。语气词（filler）没法这样验证——判断"嗯"是不是语气词
-    要靠语义，不是靠声学相似度，这里仍然是纯规则。
-
-    候选文字不是 ASR 转写，不生成 TranscriptToken。
-    """
-    db = db_module.SessionLocal()
-    try:
-        signals = db.query(LiveSignal).filter_by(session_id=session_id).order_by(LiveSignal.start_ms).all()
-        if not any(not sig.became_final_decision and not sig.invalidated for sig in signals):
-            return
-
-        samples = None
-        try:
-            samples = await asyncio.to_thread(audio_analysis.decode_pcm, Path(storage.raw_chunk_path(session_id)))
-        except audio_analysis.DecodeError:
-            db.add(
-                WarningModel(
-                    session_id=session_id,
-                    scope="task",
-                    code="acoustic_recheck_unavailable",
-                    message="音频解码失败，无法验证的候选不会生成删除决策",
-                    stage="decisions",
-                )
-            )
-
-        LOOKBACK_MS = {"repetition": 4000, "stutter": 800}
-
-        for sig in signals:
-            if sig.became_final_decision or sig.invalidated:
-                continue
-            if sig.signal_level == "weak":
-                # 弱信号在离线复核阶段被判定为误报，标记失效但不产生决策
-                sig.invalidated = True
-                sig.invalidation_reason = "离线复核未复现该信号"
-                sig.became_final_decision = False
-                continue
-
-            confidence = sig.score
-            reason = f"候选{sig.signal_type}，尚未验证语义，评分 {sig.score:.2f}"
-
-            if samples is None:
-                sig.invalidated = True
-                sig.invalidation_reason = "音频不可用，无法验证候选"
-                sig.became_final_decision = False
-                continue
-
-            if sig.signal_type in LOOKBACK_MS:
-                result = await asyncio.to_thread(
-                    audio_analysis.find_best_self_similarity, samples,
-                    audio_analysis.ANALYSIS_SAMPLE_RATE,
-                    sig.start_ms,
-                    sig.end_ms,
-                    lookback_ms=LOOKBACK_MS[sig.signal_type],
-                )
-                if result is None:
-                    sig.invalidated = True
-                    sig.invalidation_reason = "声学复核不可用：片段越界或缺少可比较的前文"
-                    sig.became_final_decision = False
-                    continue
-                if result is not None:
-                    similarity, offset_ms = result
-                    if similarity < 0.5:
-                        # 声学复核没有找到相似片段——原始信号大概率是误报，不产生决策
-                        sig.invalidated = True
-                        sig.invalidation_reason = f"声学复核相似度仅 {similarity:.2f}，未复现{sig.signal_type}模式"
-                        sig.became_final_decision = False
-                        db.commit()
-                        continue
-                    # 复核通过：用真实测得的相似度替换模拟置信度，更可信
-                    confidence = round((sig.score + similarity) / 2, 2)
-                    reason = f"检测到{sig.signal_type}，与 {offset_ms}ms 前的片段声学相似度 {similarity:.2f}（已声学复核）"
-
-            action = SIGNAL_TO_ACTION.get(sig.signal_type, "DELETE_FILLER")
-            hard_protected = sig.signal_type == "repetition" and confidence < 0.5
-            db.add(
-                EditDecision(
-                    session_id=session_id,
-                    start_ms=sig.start_ms,
-                    end_ms=sig.end_ms,
-                    action=action,
-                    reason=reason,
-                    text=sig.text,
-                    confidence=confidence,
-                    source="algorithm",
-                    hard_protected=hard_protected,
-                    review_required=True,
-                    accepted=None,
-                )
-            )
-            sig.became_final_decision = True
-
-        db.commit()
-    finally:
-        db.close()
-
-
-async def simulate_capture_signals(session_id: str, stop_event: asyncio.Event) -> None:
+async def monitor_capture_quality(session_id: str, stop_event: asyncio.Event) -> None:
     """定期检测真实音频质量，不生成模拟语义候选。"""
     db = db_module.SessionLocal()
     t_ms = 0

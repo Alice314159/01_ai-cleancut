@@ -3,7 +3,7 @@
 不能碰共享的 data/ 目录，否则测试之间、测试和手动调试之间会互相污染。
 
 app.db.SessionLocal / app.db.engine / app.config.AUDIO_DIR 都在对应模块里用
-属性访问的方式被其它模块引用（app.services.stub_pipeline 用 db_module.SessionLocal()，
+属性访问的方式被其它模块引用（app.services.capture_pipeline 用 db_module.SessionLocal()，
 app.services.storage 用 config.AUDIO_DIR），所以在这里 monkeypatch 模块属性
 就能让全部调用方都感知到，不用逐个 mock。
 """
@@ -44,7 +44,7 @@ def isolated_backend(tmp_path, monkeypatch):
     audio_dir.mkdir()
     monkeypatch.setattr(config_module, "AUDIO_DIR", audio_dir)
 
-    # on_capture_stop 终态化成功后会自动排队一次真实转写（见 stub_pipeline.py）。
+    # on_capture_stop 终态化成功后会自动排队一次真实转写（见 capture_pipeline.py）。
     # 这里的机器已经装了 faster-whisper（本次开发环境的一部分），如果不关掉，几乎
     # 每个跑到终态化的测试都会在后台真的加载模型做推理——又慢，又会在测试的临时
     # 数据库已经 drop 之后继续写入，产生跨测试的竞态。默认关闭，需要真实验证自动

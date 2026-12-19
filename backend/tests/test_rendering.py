@@ -340,7 +340,7 @@ def test_batch_snapshot_rejects_unseen_new_decisions(client, recording):
 
 
 def test_enhancement_restart_cleanup_preserves_completed_versions(recording, isolated_backend):
-    from app.services.stub_pipeline import recover_interrupted_enhancements
+    from app.services.capture_pipeline import recover_interrupted_enhancements
     session_id, source_id, _, path = recording
     original = path.read_bytes()
     with isolated_backend() as db:

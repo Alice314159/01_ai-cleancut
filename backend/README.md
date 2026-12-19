@@ -23,7 +23,7 @@ pytest -q
 - `app/services/transcription.py`：本机 faster-whisper、后台任务、词级时间戳和原子发布。
 - `app/services/rendering.py`：按已接受的删除区间生成 PCM WAV，保存渲染快照并校验并发修改。
 - `app/services/audio_analysis.py`：解码、质量分析、谱减法降噪和声学相似度。
-- `app/services/stub_pipeline.py`：停止后分析、增强任务、候选复核与实时质量检测。文件保留历史名称，随机语义信号已移除。
+- `app/services/capture_pipeline.py`：停止后分析、增强任务与录制中的实时质量检测。旧的实时语义信号（LiveSignal）流程已删除，表仍保留以兼容旧数据库。
 - `app/ws/connection_manager.py`：同一会话只接收一个录制端，通知失败不影响后台分析。
 - `tests/`：音频、REST、流水线、WebSocket 和回归测试。
 
@@ -108,7 +108,7 @@ python scripts/prepare_asr.py
 
 faster-whisper 的多语言模型对中文默认偏向繁体输出，实测无论 `language=auto` 还是显式传 `zh` 都一样，不是语种识别错了，是模型出字的字形习惯问题。`info.language == "zh"` 时用 `zhconv` 转成简体再入库，转写文字最终看到的是简体中文；这一步只转字形，不影响时间戳。
 
-`on_capture_stop` 终态化成功（录制停止或导入完成）后会自动排队一次转写（`requested_language=auto`），不需要先调用这个接口；`stub_pipeline._auto_start_transcription` 检测到 `dependency_available()` 为假（没装 `faster-whisper`）时静默跳过，不阻塞终态化本身，也不产生警告。`POST /transcription` 仍然保留，用于切换语言重新识别，或者自动排队被跳过后手动重试：请求 `{"language":"auto"}`（也支持 `zh`、`en`），返回 202 和任务 ID。同会话已有任务返回 409，缺少可选依赖返回 503。任务状态为 `QUEUED → LOADING_MODEL → TRANSCRIBING → COMPLETED/FAILED`，前端按任务 ID 查询，进度按已转写音频位置估算，不包含下载进度。
+`on_capture_stop` 终态化成功（录制停止或导入完成）后会自动排队一次转写（`requested_language=auto`），不需要先调用这个接口；`capture_pipeline._auto_start_transcription` 检测到 `dependency_available()` 为假（没装 `faster-whisper`）时静默跳过，不阻塞终态化本身，也不产生警告。`POST /transcription` 仍然保留，用于切换语言重新识别，或者自动排队被跳过后手动重试：请求 `{"language":"auto"}`（也支持 `zh`、`en`），返回 202 和任务 ID。同会话已有任务返回 409，缺少可选依赖返回 503。任务状态为 `QUEUED → LOADING_MODEL → TRANSCRIBING → COMPLETED/FAILED`，前端按任务 ID 查询，进度按已转写音频位置估算，不包含下载进度。
 
 转写固定使用完整时间轴的 `ASR_SOURCE`，不会把剪短的成片当输入。CPU 模型在后台线程执行，并串行调度以控制内存；成功时一次性替换该会话的转写词，失败不发布部分文字，不修改人工剪辑决策。启动时将上次中断的任务标为失败，用户可以重试，不会自动恢复推理。
 

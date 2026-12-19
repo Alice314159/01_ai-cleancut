@@ -12,7 +12,7 @@ async def lifespan(app):
     # Mark interrupted work consistently before the API accepts new requests.
     from app.services.transcription import recover_interrupted_jobs
     from app.services import empty_sessions, render_transcription, voice_generation, voice_verification
-    from app.services.stub_pipeline import (
+    from app.services.capture_pipeline import (
         recover_interrupted_enhancements,
         recover_interrupted_finalizations,
         recover_interrupted_recordings,

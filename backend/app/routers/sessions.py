@@ -41,7 +41,7 @@ from app.schemas import (
     UpdateSessionIn,
     WarningOut,
 )
-from app.services import audio_analysis, storage, stub_pipeline, transcription, empty_sessions
+from app.services import audio_analysis, storage, capture_pipeline, transcription, empty_sessions
 from app.routers.recording_ws import stop_recording
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -187,7 +187,7 @@ def delete_session(session_id: str, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status_code=409, detail="会话正在终态化处理中，请稍候再删除")
     if db.query(EnhancementJob.id).filter_by(session_id=session_id).filter(
-        EnhancementJob.status.in_(stub_pipeline.ACTIVE_ENHANCEMENT_STATUSES)
+        EnhancementJob.status.in_(capture_pipeline.ACTIVE_ENHANCEMENT_STATUSES)
     ).first():
         db.rollback()
         raise HTTPException(status_code=409, detail="会话有增强任务正在处理，请稍候再删除")
@@ -320,7 +320,7 @@ async def import_audio(session_id: str, file: UploadFile = File(...), db: Sessio
         session.mime_type = file.content_type[:100]
     db.commit()
 
-    await stub_pipeline.on_capture_stop(session_id)
+    await capture_pipeline.on_capture_stop(session_id)
     db.expire_all()
     return _to_session_out(db, _get_session_or_404(db, session_id))
 

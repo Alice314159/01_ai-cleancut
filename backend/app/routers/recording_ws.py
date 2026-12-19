@@ -6,7 +6,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app import db as db_module
 from app.models import RecordingSession
 from app.services import storage
-from app.services.stub_pipeline import schedule_capture_stop, simulate_capture_signals
+from app.services.capture_pipeline import schedule_capture_stop, monitor_capture_quality
 from app.ws.connection_manager import manager
 
 router = APIRouter(tags=["recording"])
@@ -140,7 +140,7 @@ async def _handle_control(db, session_id: str, payload: dict) -> None:
         db.commit()
         stop_event = asyncio.Event()
         _stop_events[session_id] = stop_event
-        task = asyncio.create_task(simulate_capture_signals(session_id, stop_event))
+        task = asyncio.create_task(monitor_capture_quality(session_id, stop_event))
         _signal_tasks.add(task)
         task.add_done_callback(_signal_tasks.discard)
     elif action == "pause":

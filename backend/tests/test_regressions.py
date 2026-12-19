@@ -11,16 +11,14 @@ from app import db as db_module
 from app.models import (
     AudioQualityReport,
     AudioVersion,
-    EditDecision,
     EnhancementJob,
-    LiveSignal,
     RecordingSession,
     RoleAssignment,
     TranscriptToken,
     Warning as WarningModel,
 )
-from app.services import audio_analysis, storage, stub_pipeline
-from app.services.stub_pipeline import generate_decisions, on_capture_stop, run_enhancement
+from app.services import audio_analysis, storage, capture_pipeline
+from app.services.capture_pipeline import on_capture_stop, run_enhancement
 from tests.test_pipeline import _create_session, _put_audio
 
 
@@ -106,42 +104,6 @@ async def test_off_mode_does_not_denoise(isolated_backend, noisy_webm_file, monk
         assert job.status == "COMPLETED"
         assert job.actual_chain == []
         assert job.noise_reduction_db == 0
-
-
-async def test_decision_regeneration_preserves_review_and_does_not_fake_transcript(isolated_backend, repeat_timeline):
-    samples, marks = repeat_timeline
-    session_id = _create_session(isolated_backend)
-    audio_analysis.encode_wav(samples, Path(storage.raw_chunk_path(session_id)))
-    start, end = marks["phrase_x_2"]
-    with isolated_backend() as db:
-        db.add(LiveSignal(session_id=session_id, signal_type="repetition", signal_level="strong",
-                          start_ms=int(start), end_ms=int(end), text="candidate", score=0.8))
-        db.commit()
-    await asyncio.gather(generate_decisions(session_id), generate_decisions(session_id))
-    with isolated_backend() as db:
-        decision = db.query(EditDecision).one()
-        decision.accepted = False
-        decision_id = decision.id
-        db.commit()
-    await generate_decisions(session_id)
-    with isolated_backend() as db:
-        assert db.query(EditDecision).one().id == decision_id
-        assert db.query(EditDecision).one().accepted is False
-        assert db.query(TranscriptToken).count() == 0
-
-
-@pytest.mark.parametrize("start,end", [(0, 300), (2900, 4000)])
-async def test_unavailable_acoustic_window_never_becomes_delete(isolated_backend, clean_webm_file, start, end):
-    session_id = _create_session(isolated_backend)
-    _put_audio(session_id, clean_webm_file)
-    with isolated_backend() as db:
-        db.add(LiveSignal(session_id=session_id, signal_type="repetition", signal_level="strong",
-                          start_ms=start, end_ms=end, text="candidate", score=0.99))
-        db.commit()
-    await generate_decisions(session_id)
-    with isolated_backend() as db:
-        assert db.query(EditDecision).count() == 0
-        assert db.query(LiveSignal).one().invalidated is True
 
 
 async def test_slow_decode_does_not_block_event_loop(isolated_backend, noisy_webm_file, monkeypatch):
@@ -242,7 +204,7 @@ async def test_concurrent_capture_stop_does_not_duplicate_publish(isolated_backe
 def test_recover_interrupted_finalizations_marks_stuck_finalizing_as_failed(isolated_backend):
     """服务重启时，上次卡在 FINALIZING 的会话不该永远卡住等一个不会再来的完成。"""
     session_id = _create_session(isolated_backend, capture_status="STOPPED", live_analysis_status="FINALIZING")
-    stub_pipeline.recover_interrupted_finalizations()
+    capture_pipeline.recover_interrupted_finalizations()
     with isolated_backend() as db:
         session = db.get(RecordingSession, session_id)
         assert session.live_analysis_status == "FAILED"
@@ -262,7 +224,7 @@ def test_recover_interrupted_finalizations_resets_stuck_importing_to_idle(isolat
     temp_path = Path(storage.raw_chunk_path(session_id) + ".importing")
     temp_path.write_bytes(b"partial upload")
 
-    stub_pipeline.recover_interrupted_finalizations()
+    capture_pipeline.recover_interrupted_finalizations()
 
     with isolated_backend() as db:
         session = db.get(RecordingSession, session_id)

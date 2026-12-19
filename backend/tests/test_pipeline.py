@@ -5,21 +5,18 @@ WebSocket lifecycle and historical consistency are covered in separate regressio
 import asyncio
 import shutil
 
-import pytest
 
 from app.models import (
     AudioQualityReport,
     AudioVersion,
-    EditDecision,
     EnhancementJob,
-    LiveSignal,
     RecordingSession,
     RoleAssignment,
     TranscriptionJob,
     Warning as WarningModel,
 )
 from app.services import audio_analysis, storage, transcription
-from app.services.stub_pipeline import generate_decisions, on_capture_stop, run_enhancement
+from app.services.capture_pipeline import on_capture_stop, run_enhancement
 
 
 def _create_session(db_session_local, **overrides) -> str:
@@ -254,143 +251,4 @@ class TestRunEnhancement:
         job = db.get(EnhancementJob, job_id)
         assert job.actual_chain == ["denoise"]
         assert job.requested_chain == ["denoise"]
-        db.close()
-
-
-class TestGenerateDecisionsAcousticRecheck:
-    @staticmethod
-    def _write_samples_as_raw(session_id: str, samples) -> None:
-        """
-        raw_chunk_path 固定以 .webm 结尾，但 encode_wav 写的是 WAV 格式字节——
-        ffmpeg 靠内容嗅探格式，不是靠扩展名，所以直接写过去也能被 decode_pcm 正常解码，
-        不需要真的转成 webm 容器。
-        """
-        from pathlib import Path
-
-        audio_analysis.encode_wav(samples, Path(storage.raw_chunk_path(session_id)))
-
-    async def test_confirms_genuine_repeat_and_creates_decision(
-        self, isolated_backend, repeat_timeline
-    ):
-        samples, marks = repeat_timeline
-        session_id = _create_session(isolated_backend)
-        self._write_samples_as_raw(session_id, samples)
-
-        start_ms, end_ms = marks["phrase_x_2"]
-        db = isolated_backend()
-        sig = LiveSignal(
-            session_id=session_id, signal_level="medium", signal_type="repetition",
-            start_ms=int(start_ms), end_ms=int(end_ms), score=0.6, text="这句话这句话",
-            invalidated=False,
-        )
-        db.add(sig)
-        db.commit()
-        sig_id = sig.id
-        db.close()
-
-        await generate_decisions(session_id)
-
-        db = isolated_backend()
-        sig = db.get(LiveSignal, sig_id)
-        assert sig.invalidated is False
-        assert sig.became_final_decision is True
-
-        decisions = db.query(EditDecision).filter_by(session_id=session_id).all()
-        assert len(decisions) == 1
-        assert "已声学复核" in decisions[0].reason
-        db.close()
-
-    async def test_rejects_isolated_signal_with_no_real_repeat(
-        self, isolated_backend, repeat_timeline
-    ):
-        samples, marks = repeat_timeline
-        session_id = _create_session(isolated_backend)
-        self._write_samples_as_raw(session_id, samples)
-
-        start_ms, end_ms = marks["phrase_y"]
-        db = isolated_backend()
-        sig = LiveSignal(
-            session_id=session_id, signal_level="medium", signal_type="repetition",
-            start_ms=int(start_ms), end_ms=int(end_ms), score=0.6, text="孤立内容",
-            invalidated=False,
-        )
-        db.add(sig)
-        db.commit()
-        sig_id = sig.id
-        db.close()
-
-        await generate_decisions(session_id)
-
-        db = isolated_backend()
-        sig = db.get(LiveSignal, sig_id)
-        assert sig.invalidated is True
-        assert "声学复核" in sig.invalidation_reason
-        assert sig.became_final_decision is False
-
-        decisions = db.query(EditDecision).filter_by(session_id=session_id).all()
-        assert len(decisions) == 0
-        db.close()
-
-    async def test_weak_signals_always_invalidated_without_acoustic_check(self, isolated_backend):
-        session_id = _create_session(isolated_backend)
-        db = isolated_backend()
-        sig = LiveSignal(
-            session_id=session_id, signal_level="weak", signal_type="filler",
-            start_ms=0, end_ms=300, score=0.3, text="嗯", invalidated=False,
-        )
-        db.add(sig)
-        db.commit()
-        sig_id = sig.id
-        db.close()
-
-        await generate_decisions(session_id)
-
-        db = isolated_backend()
-        sig = db.get(LiveSignal, sig_id)
-        assert sig.invalidated is True
-        assert sig.invalidation_reason == "离线复核未复现该信号"
-        db.close()
-
-    async def test_decode_failure_skips_unverifiable_candidate_with_warning(self, isolated_backend):
-        """没有音频时不生成无法验证的删除决策。"""
-        session_id = _create_session(isolated_backend)
-        db = isolated_backend()
-        sig = LiveSignal(
-            session_id=session_id, signal_level="strong", signal_type="repetition",
-            start_ms=1000, end_ms=1300, score=0.7, text="测试", invalidated=False,
-        )
-        db.add(sig)
-        db.commit()
-        db.close()
-
-        await generate_decisions(session_id)
-
-        db = isolated_backend()
-        decisions = db.query(EditDecision).filter_by(session_id=session_id).all()
-        assert decisions == []
-
-        warnings = db.query(WarningModel).filter_by(session_id=session_id).all()
-        assert any(w.code == "acoustic_recheck_unavailable" for w in warnings)
-        db.close()
-
-    async def test_filler_signals_never_get_acoustic_recheck(self, isolated_backend, clean_webm_file):
-        """filler 没法用声学相似度验证——判断"嗯"是不是语气词要靠语义，不靠频谱形状。"""
-        session_id = _create_session(isolated_backend)
-        _put_audio(session_id, clean_webm_file)
-
-        db = isolated_backend()
-        sig = LiveSignal(
-            session_id=session_id, signal_level="strong", signal_type="filler",
-            start_ms=500, end_ms=800, score=0.8, text="嗯", invalidated=False,
-        )
-        db.add(sig)
-        db.commit()
-        db.close()
-
-        await generate_decisions(session_id)
-
-        db = isolated_backend()
-        decisions = db.query(EditDecision).filter_by(session_id=session_id).all()
-        assert len(decisions) == 1
-        assert "已声学复核" not in decisions[0].reason
         db.close()
