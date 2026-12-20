@@ -1,6 +1,7 @@
 import { uiLabel, uiText, useLocale } from "./lib/i18n"
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell, type RouteKey } from './components/AppShell'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ImportAudioButton } from './components/ImportAudioButton'
 import { TimebaseStrip } from './components/TimebaseStrip'
 import { RecordPage } from './pages/RecordPage'
@@ -216,6 +217,7 @@ export default function App() {
           <button className="btn" onClick={() => {setRecorderOpen(true);setRoute('sessions')}}>{uiText("返回录制")}</button>
           <button className="btn" disabled={recording.saveState === 'saving' || recording.saveState === 'partial'} onClick={() => void recording.stop()}>{uiText("停止并保存")}</button>
         </div>}
+        <ErrorBoundary resetKey={`${route}:${sessionId ?? ''}`}>
         {route === 'record' &&
           (sessionId ? (
             session?.captureMode === 'batch' || session?.captureMode === 'script' ? (
@@ -258,6 +260,7 @@ export default function App() {
             recorder={recorderOpen && sessionId && session?.captureMode === 'live' ? <section className="home-recorder" aria-label={uiText("当前录制")}><div className="home-recorder-heading"><strong>{uiText("当前录制 ·")}{session.title}</strong><button className="btn btn--link" disabled={recording.captureState === 'RECORDING' || recording.captureState === 'PAUSED' || recording.saveState === 'saving'} onClick={() => void closeRecorder()}>{uiText("收起录制区")}</button></div><RecordPage recording={recording} key={sessionId} sessionId={sessionId} session={session} onSessionChange={refreshSession} onContinue={() => {setRecorderOpen(false);setRoute('review')}} /></section> : null}
           />
         )}
+        </ErrorBoundary>
       </AppShell>
 
 

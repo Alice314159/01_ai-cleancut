@@ -1540,5 +1540,8 @@
   "重录": "Retake",
   "重新生成": "Render again",
   "音频": "Audio",
-  "剪辑、转写和字幕都以这条音频计时，录制完成后固定不变": "Edits, transcript and subtitles are all timed against this audio, which is fixed once recording finishes"
+  "剪辑、转写和字幕都以这条音频计时，录制完成后固定不变": "Edits, transcript and subtitles are all timed against this audio, which is fixed once recording finishes",
+  "这个页面出错了，已保存的录音和剪辑不受影响。": "Something went wrong on this page. Saved recordings and edits are not affected.",
+  "重新载入页面": "Reload page",
+  "重试": "Try again"
 }
