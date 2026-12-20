@@ -336,3 +336,28 @@ def test_startup_discards_interrupted_recording_without_any_audio(isolated_backe
     with TestClient(app) as client:
         assert client.get(f'/api/sessions/{session_id}').status_code == 404
         assert client.get('/api/sessions').json() == []
+
+
+def test_database_uses_wal_and_waits_for_locks(isolated_backend):
+    from app import db as db_module
+    with db_module.engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA journal_mode").scalar().lower() == "wal"
+        assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
+
+
+def test_open_read_does_not_block_a_write_commit(isolated_backend):
+    """A progress poll in the middle of a read must not hold up a background task's commit."""
+    from app import db as db_module
+    reader = db_module.engine.connect()
+    writer = db_module.engine.connect()
+    try:
+        reader.exec_driver_sql("BEGIN")
+        reader.exec_driver_sql("SELECT count(*) FROM recording_sessions").scalar()
+        writer.exec_driver_sql("PRAGMA busy_timeout=200")  # fail fast instead of waiting
+        writer.exec_driver_sql("BEGIN IMMEDIATE")
+        writer.exec_driver_sql("CREATE TABLE wal_probe (x INTEGER)")
+        writer.exec_driver_sql("COMMIT")
+    finally:
+        reader.exec_driver_sql("ROLLBACK")
+        reader.close()
+        writer.close()

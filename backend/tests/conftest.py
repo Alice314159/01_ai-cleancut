@@ -31,7 +31,8 @@ def isolated_backend(tmp_path, monkeypatch):
     （pytest 的 tmp_path 机制），不需要手动 teardown。
     """
     db_path = tmp_path / "test.db"
-    test_engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    test_engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 30})
+    db_module.configure_sqlite(test_engine)
     test_session_local = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
 
     monkeypatch.setattr(db_module, "engine", test_engine)

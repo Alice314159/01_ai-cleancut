@@ -405,3 +405,16 @@ def test_old_outputs_give_back_disk_space_but_referenced_audio_stays(client, rec
     assert path.is_file()  # the original recording is never removed
     with isolated_backend() as db:
         assert db.get(AudioVersion, source_id).filename == path.name
+
+
+def test_renders_with_a_retake_also_snap_plain_cuts(tmp_path):
+    source, target, take = tmp_path / 'in.wav', tmp_path / 'out.wav', tmp_path / 'take.wav'
+    _tone_with_pause(source)
+    with wave.open(str(take), 'wb') as audio:
+        audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(48000)
+        audio.writeframes(np.zeros(4800, dtype='<i2').tobytes())
+    result = rendering.write_replacement_render(source, target, [(500, 985)], [(1500, 1600, take)], smooth_cuts=True)
+    after_cut = next(p for p in result.timeline if p['kind'] == 'original' and p['source_start_frame'] > 0)
+    assert 48000 <= after_cut['source_start_frame'] < int(1.030 * 48000)
+    replaced = next(p for p in result.timeline if p['kind'] == 'replacement')
+    assert (replaced['source_start_frame'], replaced['source_end_frame']) == (72000, 76800)

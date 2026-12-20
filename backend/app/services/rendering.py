@@ -336,10 +336,23 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
         with wave.open(str(decoded), 'rb') as original:
             rate, channels, frames = original.getframerate(), original.getnchannels(), original.getnframes()
             edits = sorted([(a, b, None) for a, b in cuts] + replacements, key=lambda item: item[0])
+            spans = [(round(a * rate / 1000), round(b * rate / 1000), take) for a, b, take in edits]
+            if smooth_cuts:
+                # Same as write_render: plain deletions move to nearby pauses. Replacement
+                # edges stay exact, because the retake was recorded for that precise range.
+                for i, (start, end, take) in enumerate(spans):
+                    if take is not None or not 0 <= start < end <= frames:
+                        continue
+                    low = spans[i - 1][1] if i else 0
+                    high = spans[i + 1][0] if i + 1 < len(spans) else frames
+                    if low > start or high < end:
+                        continue
+                    new_start = start if start == 0 else _snap_edge(original, start, low, end - 1, rate)
+                    new_end = end if end == frames else _snap_edge(original, end, new_start + 1, high, rate)
+                    spans[i] = (new_start, new_end, None)
             pieces = []
             cursor = 0
-            for index, (start_ms, end_ms, replacement) in enumerate(edits):
-                start, end = round(start_ms * rate / 1000), round(end_ms * rate / 1000)
+            for index, (start, end, replacement) in enumerate(spans):
                 if not cursor <= start < end <= frames:
                     raise RenderInputError('剪辑区间重叠或超出源文件实际采样范围')
                 if start > cursor:

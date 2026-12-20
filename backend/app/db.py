@@ -9,8 +9,26 @@ from app.config import DATABASE_URL
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False},  # SQLite + 多线程/WS 访问需要这个
+    # SQLite + 多线程/WS 访问需要 check_same_thread=False；timeout 是等写锁的秒数。
+    connect_args={"check_same_thread": False, "timeout": 30},
 )
+
+
+def configure_sqlite(target_engine) -> None:
+    """Apply the connection settings below to an engine (tests build their own)."""
+    event.listen(target_engine, "connect", _sqlite_pragmas)
+
+
+def _sqlite_pragmas(dbapi_connection, _record):
+    """WAL：页面轮询进度的读请求不再挡住后台任务的写入，写入也不挡读；
+    busy_timeout：几个任务同时写时排队等待，而不是 5 秒后报 database is locked。"""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=30000")
+    cursor.close()
+
+
+configure_sqlite(engine)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
