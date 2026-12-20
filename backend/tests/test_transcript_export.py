@@ -75,3 +75,32 @@ def test_master_snapshot_survives_retranscription(isolated_backend, source, engi
         assert response.status_code == 200
         assert 'Hello world' in response.text
         assert client.get(f'/api/sessions/missing/render/{version_id}/subtitles').status_code == 404
+
+
+def test_master_subtitles_follow_the_cuts_actually_made():
+    """Smooth cuts can move an edge to a pause; subtitles must use where it really went."""
+    from app.services.transcript_export import export_render
+    rate = 48000
+    # Decided cut 500-985 ms; the render moved its end to the pause at 1002.5 ms.
+    timeline = [dict(kind='original', sample_rate=rate, source_start_frame=0, source_end_frame=24000,
+                     output_start_frame=0, output_end_frame=24000),
+                dict(kind='original', sample_rate=rate, source_start_frame=48120, source_end_frame=96000,
+                     output_start_frame=24000, output_end_frame=71880)]
+    output = NS(decisions=[], cut_ranges=[dict(start_ms=500, end_ms=985)], timeline=timeline,
+                transcript_snapshot=[dict(text='词', start_ms=1100, end_ms=1300)])
+    version = NS(sample_rate=rate, duration_ms=1498)
+    assert export_render(output, version) == '1\n00:00:00,598 --> 00:00:00,798\n词\n\n'
+
+
+def test_master_subtitles_keep_a_word_the_snap_only_grazed():
+    from app.services.transcript_export import export_render
+    rate = 48000
+    timeline = [dict(kind='original', sample_rate=rate, source_start_frame=0, source_end_frame=24000,
+                     output_start_frame=0, output_end_frame=24000),
+                dict(kind='original', sample_rate=rate, source_start_frame=48960, source_end_frame=96000,
+                     output_start_frame=24000, output_end_frame=71040)]
+    # The kept edge moved 20 ms into a word that starts at 1000 ms.
+    output = NS(decisions=[], cut_ranges=[dict(start_ms=500, end_ms=1000)], timeline=timeline,
+                transcript_snapshot=[dict(text='词', start_ms=1000, end_ms=1300)])
+    version = NS(sample_rate=rate, duration_ms=1480)
+    assert export_render(output, version) == '1\n00:00:00,500 --> 00:00:00,780\n词\n\n'

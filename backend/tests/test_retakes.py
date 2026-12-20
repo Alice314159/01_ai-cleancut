@@ -62,7 +62,8 @@ def test_retake_exact_splice_undo_and_immutable_rerender(client, recording, isol
     restored = client.post(f'/api/sessions/{session_id}/render').json()
     assert restored['hasReplacements'] is False
     np.testing.assert_array_equal(read_output(client, session_id, restored), samples)
-    np.testing.assert_array_equal(read_output(client, session_id, first), expected)
+    # The previous render (with the retake) stays playable; the oldest one was cleaned up.
+    np.testing.assert_array_equal(read_output(client, session_id, second), expected)
 
 
 def test_longer_retake_and_multiple_edits_keep_original_coordinates(client, recording, isolated_backend):

@@ -59,6 +59,26 @@ def snapshot(db, session_id):
     return [dict(text=t.text, start_ms=t.start_ms, end_ms=t.end_ms, job_id=t.job_id) for t in tokens]
 
 
+def removed_frames(output, rate):
+    """Source sample ranges the master actually left out.
+
+    The render timeline records what was really kept (after smooth cuts moved edges to
+    pauses), so it is preferred; the decided cut ranges are only used for renders made
+    before timelines existed.
+    """
+    timeline = getattr(output, 'timeline', None)
+    if timeline and all(p.get('kind') == 'original' and p.get('sample_rate') == rate for p in timeline):
+        removed, cursor = [], 0
+        for piece in sorted(timeline, key=lambda p: p['source_start_frame']):
+            if piece['source_start_frame'] > cursor:
+                removed.append((cursor, piece['source_start_frame']))
+            cursor = max(cursor, piece['source_end_frame'])
+        # Anything after the last kept piece was cut from the end of the recording.
+        removed.append((cursor, 1 << 62))
+        return removed
+    return [(round(c['start_ms'] * rate / 1000), round(c['end_ms'] * rate / 1000)) for c in output.cut_ranges]
+
+
 def export_render(output, version):
     from types import SimpleNamespace
     if any(d['action'] == 'REPLACE_AUDIO' and d['accepted'] for d in output.decisions):
@@ -66,15 +86,20 @@ def export_render(output, version):
     if not output.transcript_snapshot:
         raise ValueError('此成片没有转写快照，请完成转写后重新生成成片')
     rate = version.sample_rate
-    cuts = [(round(c['start_ms'] * rate / 1000), round(c['end_ms'] * rate / 1000)) for c in output.cut_ranges]
+    cuts = removed_frames(output, rate)
     def shifted(frame):
         return frame - sum(max(0, min(frame, end) - start) for start, end in cuts)
+    # Smooth cuts may move an edge a little into a word (see rendering.SNAP_WINDOW_MS); that
+    # word keeps its remaining part. A larger overlap means the cut really splits the word.
+    from app.services.rendering import SNAP_WINDOW_MS
+    tolerance = round(SNAP_WINDOW_MS * rate / 1000)
     words = []
     for token in output.transcript_snapshot:
         start, end = round(token['start_ms'] * rate / 1000), round(token['end_ms'] * rate / 1000)
         if any(a <= start and end <= b for a, b in cuts):
             continue
-        if any(start < b and a < end for a, b in cuts):
+        overlap = sum(max(0, min(end, b) - max(start, a)) for a, b in cuts)
+        if overlap > tolerance or (overlap and overlap >= end - start):
             raise ValueError('删除边界穿过转写词，无法准确导出该词字幕；请按完整词调整区间后重新生成成片')
         start_ms = round(shifted(start) * 1000 / rate)
         end_ms = min(version.duration_ms, round(shifted(end) * 1000 / rate))

@@ -328,7 +328,9 @@ async def import_audio(session_id: str, file: UploadFile = File(...), db: Sessio
 @router.get("/{session_id}/versions", response_model=list[AudioVersionOut])
 def list_versions(session_id: str, db: Session = Depends(get_db)):
     _get_session_or_404(db, session_id)
-    return db.query(AudioVersion).filter_by(session_id=session_id).order_by(AudioVersion.id).all()
+    # Superseded renders and enhancement results whose audio was cleaned up are not listed.
+    return [v for v in db.query(AudioVersion).filter_by(session_id=session_id).order_by(AudioVersion.id).all()
+            if v.filename or v.version_type not in ("master", "denoised")]
 
 
 @router.get("/{session_id}/versions/{version_id}/audio")

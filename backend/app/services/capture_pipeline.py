@@ -17,7 +17,7 @@ from app.models import (
     VoiceProtectionMetric,
 )
 from app.models import Warning as WarningModel
-from app.services import audio_analysis, storage, transcription
+from app.services import audio_analysis, audio_cleanup, storage, transcription
 from app.ws.connection_manager import manager
 
 # 终态化成功后自动排队的转写任务；保留强引用避免任务在完成前被 GC。
@@ -272,7 +272,10 @@ async def run_enhancement(job_id: str) -> None:
         job.status = "COMPLETED"
         job.progress = 1.0
         session.processing_status = "DONE"
+        db.flush()
+        stale_files = audio_cleanup.prune(db, session_id)
         db.commit()
+        audio_cleanup.delete_files(stale_files)
 
         await manager.send_json(session_id, {"type": "enhancement_progress", "jobId": job_id, "progress": 1.0})
         await manager.send_json(session_id, {"type": "enhancement_done", "jobId": job_id, "status": "COMPLETED"})

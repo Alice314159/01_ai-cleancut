@@ -57,6 +57,25 @@ async def test_repeated_enhancements_keep_earlier_audio(isolated_backend, noisy_
         assert second_path.read_bytes() != original_bytes
 
 
+async def test_old_enhancement_results_are_cleaned_up_but_in_use_one_stays(isolated_backend, noisy_webm_file):
+    from app.services import audio_cleanup
+    from app.models import RoleAssignment
+    session_id = await prepared_session(isolated_backend, noisy_webm_file)
+    jobs = []
+    for _ in range(audio_cleanup.KEEP_DENOISED + 2):
+        jobs.append(new_job(isolated_backend, session_id, "light"))
+        await run_enhancement(jobs[-1])
+    folder = Path(storage.session_dir(session_id))
+    with isolated_backend() as db:
+        results = [db.get(AudioVersion, db.get(EnhancementJob, j).result_version_id) for j in jobs]
+        in_use = {r.audio_version_id for r in db.query(RoleAssignment).filter_by(session_id=session_id)}
+        kept = [v for v in results if v.filename]
+        assert all(v.id in [k.id for k in kept] for v in results[-audio_cleanup.KEEP_DENOISED:])
+        assert all(not v.filename for v in results[:2] if v.id not in in_use)
+        assert all((folder / v.filename).is_file() for v in kept)
+        assert all(db.get(AudioVersion, version_id).filename for version_id in in_use)
+
+
 async def test_decode_failure_does_not_publish_version_or_replace_roles(isolated_backend, noisy_webm_file):
     session_id = await prepared_session(isolated_backend, noisy_webm_file)
     with isolated_backend() as db:

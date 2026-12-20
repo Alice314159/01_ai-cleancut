@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import AudioVersion, EditDecision, EnhancementJob, RecordingSession, RenderOutput, RoleAssignment
-from app.services import storage, transcript_export
+from app.services import audio_cleanup, storage, transcript_export
 
 DELETE_ACTIONS = {"DELETE_REPETITION", "DELETE_STUTTER", "DELETE_FILLER", "DELETE_SELECTION"}
 ACTIVE_JOBS = ["QUEUED", "PROCESSING", "QUALITY_CHECKING"]
@@ -290,8 +290,11 @@ def render_session(db: Session, session_id: str, smooth_cuts: bool = False) -> R
         else:
             db.add(RoleAssignment(session_id=session_id, role="EXPORT_SOURCE", audio_version_id=version.id))
         # RENDER_SOURCE remains uncut, so subsequent renders never cut an already shortened file.
+        db.flush()
+        stale_files = audio_cleanup.prune(db, session_id)
         db.commit()
         published = True
+        audio_cleanup.delete_files(stale_files)
         db.refresh(output)
         return output
     except Exception:

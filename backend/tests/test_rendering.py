@@ -126,7 +126,11 @@ def test_rerender_uses_uncut_source_and_keeps_old_output(client, recording, isol
     third = client.post(f'/api/sessions/{session_id}/render').json()
     assert third['version']['durationMs'] == 3000
     np.testing.assert_array_equal(read_output(client, session_id, third), samples)
-    assert len(read_output(client, session_id, first)) == RATE * 2.5
+    # The previous render stays playable; older ones give their disk space back.
+    assert len(read_output(client, session_id, second)) == RATE * 2.5
+    assert client.get(f"/api/sessions/{session_id}/versions/{first['version']['id']}/audio").status_code == 404
+    listed_ids = {v['id'] for v in client.get(f'/api/sessions/{session_id}/versions').json()}
+    assert first['version']['id'] not in listed_ids and second['version']['id'] in listed_ids
 
 
 def test_pending_suggestions_are_left_out_of_the_render(client, recording, isolated_backend):
@@ -387,3 +391,17 @@ def test_snap_keeps_edge_when_nothing_is_quieter(tmp_path):
     result = rendering.write_render(source, target, [(300, 600)], smooth_cuts=True)
     assert result.timeline[1]['source_start_frame'] == round(0.6 * 48000)
     assert result.timeline[0]['source_end_frame'] == round(0.3 * 48000)
+
+
+def test_old_outputs_give_back_disk_space_but_referenced_audio_stays(client, recording, isolated_backend):
+    from app.services import audio_cleanup
+    session_id, source_id, _, path = recording
+    add_decision(isolated_backend, session_id, 500, 1000)
+    outputs = [client.post(f'/api/sessions/{session_id}/render').json() for _ in range(4)]
+    folder = path.parent
+    masters = sorted(p.name for p in folder.glob('master_*.wav'))
+    assert len(masters) == audio_cleanup.KEEP_MASTERS
+    assert all(f"master_{o['version']['id']}.wav" in masters for o in outputs[-2:])
+    assert path.is_file()  # the original recording is never removed
+    with isolated_backend() as db:
+        assert db.get(AudioVersion, source_id).filename == path.name
