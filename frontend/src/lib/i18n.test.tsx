@@ -10,7 +10,7 @@ import { dur } from './format'
 import { THEMES } from './theme'
 import english from './locales/en.json'
 
-afterEach(() => { setLocale('zh', false); vi.unstubAllGlobals() })
+afterEach(() => { setLocale('zh', false); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('interface language', () => {
   it('defaults to Chinese and restores the saved preference', () => {
@@ -86,6 +86,10 @@ describe('interface language', () => {
 
   it('translates active generation and time units without echoing script text into the progress card', () => {
     setLocale('en', false)
+    // Freeze the clock: elapsed time adds the milliseconds spent rendering and is rounded up,
+    // so a slow machine turned "10 sec" into "11 sec" and failed this test now and then.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
     expect(voiceTime(75)).toBe('1 min 15 sec')
     expect(voiceTime(3720)).toBe('1 hr 2 min')
     expect(dur(65000)).toBe('1 min 05 sec')
@@ -94,6 +98,7 @@ describe('interface language', () => {
     expect(html).toContain('Generating segment 1 / 44')
     expect(html).toContain('10 sec')
     expect(html).not.toMatch(/[\u4e00-\u9fff]/)
+    vi.useRealTimers()
   })
 
   it('renders transcription progress and verification fallback in English', () => {
