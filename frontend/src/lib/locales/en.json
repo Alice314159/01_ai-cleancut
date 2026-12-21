@@ -1547,5 +1547,9 @@
   "删除声音": "Delete voice",
   "删除声音“{0}”？参考录音会一起删除，不能恢复；已经生成的配音不受影响。": "Delete the voice “{0}”? Its reference recording is deleted too and can’t be recovered. Voiceovers already generated are not affected.",
   "声音已删除。正在使用它的配音请重新选择声音。": "Voice deleted. Pick another voice for any voiceover that was using it.",
-  "删除失败，请重试": "Couldn’t delete. Please try again."
+  "删除失败，请重试": "Couldn’t delete. Please try again.",
+  "保存修改": "Save changes",
+  "正在保存…": "Saving…",
+  "声音设置已保存。": "Voice settings saved.",
+  "保存失败，请重试": "Couldn’t save. Please try again."
 }

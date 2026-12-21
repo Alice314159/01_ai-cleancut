@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, API_BASE } from '../lib/api'
 import type { RoleVoice, VoiceModel, ReferenceQuality } from '../types/api'
 import { ReferenceRecorder } from './ReferenceRecorder'
+import { VoiceProfileEditor } from './VoiceProfileEditor'
 import { DocumentImport } from './DocumentImport'
 import { LanguageOptions, languageFor } from './LanguageOptions'
 
@@ -194,12 +195,11 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
       </select>
 
     </div>
-    {selected && <details className="voice-library-save"><summary>{uiText("管理所选声音")}</summary><div className="voice-library-actions"><input aria-label={uiText("重命名声音")} maxLength={100} value={name} onChange={event => setName(event.target.value)} disabled={disabled || busy}/><button type="button" className="btn" disabled={disabled || busy || !name.trim()} onClick={async () => {
-      setBusy(true)
-      try { await checked(await fetch(`${API_BASE}/api/voice-library/${selected}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})})); await refresh(); setMessage('声音已重命名。') }
-      catch (error) { setMessage(error instanceof Error ? error.message : '重命名失败') }
-      finally { setBusy(false) }
-    }}>{uiText("重命名")}</button><button type="button" className="btn btn--danger" disabled={disabled || busy} onClick={async () => {
+    {selected && <details className="voice-library-save"><summary>{uiText("管理所选声音")}</summary>{(() => { const current = voices.find(voice => voice.id === selected); return current ? <VoiceProfileEditor voice={current} disabled={disabled || busy} onSaved={async saved => {
+      await refresh()
+      // The voice in use picks up its new name and defaults right away.
+      if (profileId === saved.id || readLastVoice(preferenceKey) === saved.id) await useVoice({ ...current, ...saved })
+    }} /> : null })()}<div className="voice-library-actions"><button type="button" className="btn btn--danger" disabled={disabled || busy} onClick={async () => {
       const voice = voices.find(item => item.id === selected)
       if (!voice || !window.confirm(uiText('删除声音“{0}”？参考录音会一起删除，不能恢复；已经生成的配音不受影响。', [voice.name]))) return
       setBusy(true); setMessage('')

@@ -84,19 +84,37 @@ def save_profile(name: str=Form(...), auto_name: bool=Form(False), options: str=
             db.rollback()
             if destination:destination.unlink(missing_ok=True)
 
-class RenameIn(BaseModel):
-    name: str=Field(min_length=1,max_length=100)
+EDITABLE_OPTIONS=('model','reference_text','language','style','speed','emotion_strength')
+
+
+class UpdateIn(BaseModel):
+    """Name and/or saved defaults of a voice. Fields left out stay as they are."""
+    name: str|None=Field(default=None,min_length=1,max_length=100)
+    options: dict|None=None
+
 
 @router.patch('/{profile_id}')
-def rename_profile(profile_id:str, body:RenameIn,db:Session=Depends(get_db)):
+def update_profile(profile_id:str, body:UpdateIn,db:Session=Depends(get_db)):
     item=db.get(VoiceProfile,profile_id)
     if item is None:raise HTTPException(404,'声音不存在')
-    if not body.name.strip():raise HTTPException(422,'声音名称不能为空')
-    item.name=body.name.strip()
+    if body.name is not None:
+        if not body.name.strip():raise HTTPException(422,'声音名称不能为空')
+        item.name=body.name.strip()
+    if body.options is not None:
+        supplied={key:value for key,value in body.options.items() if key in EDITABLE_OPTIONS}
+        current={key:value for key,value in item.options.items() if key in EDITABLE_OPTIONS}
+        try:
+            parsed=VoiceOptions.model_validate({**current,**supplied,'text':'reference','long_form':False})
+        except ValidationError as error:
+            db.rollback();raise HTTPException(422,'声音参数无效') from error
+        merged={key:value for key,value in parsed.model_dump().items() if key in EDITABLE_OPTIONS}
+        # Keep the reference quality report: the recording itself did not change.
+        item.options={**item.options,**merged}
     try:db.commit()
     except IntegrityError as error:
         db.rollback();raise HTTPException(409,'此名称已存在') from error
     return out(item)
+
 
 @router.delete('/{profile_id}',status_code=204)
 def delete_profile(profile_id:str,db:Session=Depends(get_db)):
