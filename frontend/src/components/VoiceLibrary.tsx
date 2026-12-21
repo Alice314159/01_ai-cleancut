@@ -199,7 +199,20 @@ export function VoiceLibrary({ reference, settings, onSelect, disabled = false, 
       try { await checked(await fetch(`${API_BASE}/api/voice-library/${selected}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})})); await refresh(); setMessage('声音已重命名。') }
       catch (error) { setMessage(error instanceof Error ? error.message : '重命名失败') }
       finally { setBusy(false) }
-    }}>{uiText("重命名")}</button></div><audio aria-label={uiText("声音库参考录音试听")} controls preload="none" src={`${API_BASE}/api/voice-library/${selected}/audio`}/></details>}
+    }}>{uiText("重命名")}</button><button type="button" className="btn btn--danger" disabled={disabled || busy} onClick={async () => {
+      const voice = voices.find(item => item.id === selected)
+      if (!voice || !window.confirm(uiText('删除声音“{0}”？参考录音会一起删除，不能恢复；已经生成的配音不受影响。', [voice.name]))) return
+      setBusy(true); setMessage('')
+      try {
+        const response = await fetch(`${API_BASE}/api/voice-library/${voice.id}`, { method: 'DELETE' })
+        if (!response.ok && response.status !== 404) throw Error('删除失败，请重试')
+        if (readLastVoice(preferenceKey) === voice.id) rememberVoice('', preferenceKey)
+        setSelected(''); setName('')
+        await refresh()
+        setMessage('声音已删除。正在使用它的配音请重新选择声音。')
+      } catch (error) { setMessage(error instanceof Error ? error.message : '删除失败，请重试') }
+      finally { setBusy(false) }
+    }}>{uiText("删除声音")}</button></div><audio aria-label={uiText("声音库参考录音试听")} controls preload="none" src={`${API_BASE}/api/voice-library/${selected}/audio`}/></details>}
     {selected && <><ReferenceQualityPanel quality={voices.find(voice => voice.id === selected)?.quality}/><button type="button" className="btn" disabled={disabled || busy} onClick={async () => {
       setBusy(true); setMessage('')
       try {

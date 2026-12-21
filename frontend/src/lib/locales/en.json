@@ -1543,5 +1543,9 @@
   "剪辑、转写和字幕都以这条音频计时，录制完成后固定不变": "Edits, transcript and subtitles are all timed against this audio, which is fixed once recording finishes",
   "这个页面出错了，已保存的录音和剪辑不受影响。": "Something went wrong on this page. Saved recordings and edits are not affected.",
   "重新载入页面": "Reload page",
-  "重试": "Try again"
+  "重试": "Try again",
+  "删除声音": "Delete voice",
+  "删除声音“{0}”？参考录音会一起删除，不能恢复；已经生成的配音不受影响。": "Delete the voice “{0}”? Its reference recording is deleted too and can’t be recovered. Voiceovers already generated are not affected.",
+  "声音已删除。正在使用它的配音请重新选择声音。": "Voice deleted. Pick another voice for any voiceover that was using it.",
+  "删除失败，请重试": "Couldn’t delete. Please try again."
 }

@@ -98,6 +98,24 @@ def rename_profile(profile_id:str, body:RenameIn,db:Session=Depends(get_db)):
         db.rollback();raise HTTPException(409,'此名称已存在') from error
     return out(item)
 
+@router.delete('/{profile_id}',status_code=204)
+def delete_profile(profile_id:str,db:Session=Depends(get_db)):
+    """Remove a saved voice and its reference recording.
+
+    Voice jobs copy the reference into their own folder when they start, so finished and
+    running jobs keep working; only new jobs can no longer pick this voice.
+    """
+    db.rollback()
+    db.execute(text('BEGIN IMMEDIATE'))
+    item=db.get(VoiceProfile,profile_id)
+    if item is None:
+        db.rollback();raise HTTPException(404,'声音不存在')
+    path=directory()/(item.id+'.wav')
+    db.delete(item)
+    db.commit()
+    path.unlink(missing_ok=True)
+
+
 @router.get('/{profile_id}/audio')
 def profile_audio(profile_id:str,db:Session=Depends(get_db)):
     item=db.get(VoiceProfile,profile_id)
