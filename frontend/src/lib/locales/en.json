@@ -1543,5 +1543,18 @@
   "剪辑、转写和字幕都以这条音频计时，录制完成后固定不变": "Edits, transcript and subtitles are all timed against this audio, which is fixed once recording finishes",
   "这个页面出错了，已保存的录音和剪辑不受影响。": "Something went wrong on this page. Saved recordings and edits are not affected.",
   "重新载入页面": "Reload page",
-  "重试": "Try again"
+  "重试": "Try again",
+  "调整 CleanCut 的界面语言、外观和本机转写。": "Adjust CleanCut’s interface language, appearance and local transcription.",
+  "本机转写": "Local transcription",
+  "转写在这台电脑上进行，录音不会上传。": "Transcription runs on this computer; recordings are not uploaded.",
+  "无法读取转写设置，请确认本机服务已启动。": "Couldn’t read transcription settings. Make sure the local service is running.",
+  "转写设置未保存，请重试。": "Transcription setting wasn’t saved. Please try again.",
+  "正在读取转写设置…": "Loading transcription settings…",
+  "转写模式": "Transcription mode",
+  "快速": "Fast",
+  "速度快，中英混说时偶尔听错或漏词。": "Quick, but sometimes mishears or drops words in mixed Chinese and English.",
+  "更准": "More accurate",
+  "识别和词的时间更准，大约慢 2 到 3 倍。": "Better words and word timings, about 2 to 3 times slower.",
+  "首次使用需要联网下载模型（small 约 480 MB）。": " The model (small, about 480 MB) downloads on first use.",
+  "录音或导入完成后自动转写会用这里的设置；已有的转写不变，需要时可在复核页重新转写。": "Automatic transcription after recording or import uses this setting. Existing transcripts stay as they are; you can transcribe again on the review page."
 }

@@ -5,6 +5,19 @@ from app.schemas.common import CamelModel
 
 class CreateTranscriptionIn(CamelModel):
     language: Literal["auto", "zh", "en"] = "auto"
+    # None uses the preference saved in Settings.
+    quality: Literal["fast", "accurate"] | None = None
+
+
+class TranscriptionSettingsIn(CamelModel):
+    quality: Literal["fast", "accurate"]
+
+
+class TranscriptionSettingsOut(CamelModel):
+    quality: Literal["fast", "accurate"]
+    fast_model: str
+    accurate_model: str
+    accurate_model_ready: bool
 
 
 class PreviewSegmentOut(CamelModel):

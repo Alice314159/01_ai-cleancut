@@ -24,6 +24,10 @@ AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 ASR_MODEL = os.environ.get("CLEANCUT_ASR_MODEL", "base")
 ASR_MODEL_DIR = Path(os.environ.get("CLEANCUT_ASR_MODEL_DIR", str(DATA_DIR / "models")))
 ASR_LOCAL_FILES_ONLY = os.environ.get("CLEANCUT_ASR_OFFLINE", "0") == "1"
+# "More accurate" transcription: a larger model, about 2-3x slower on CPU; downloaded on first use.
+ASR_ACCURATE_MODEL = os.environ.get("CLEANCUT_ASR_ACCURATE_MODEL", "small")
+# Small preferences the user changes in the app (kept next to the database).
+SETTINGS_PATH = DATA_DIR / "settings.json"
 # CPU threads for transcription: all cores up to 8 (more gives little for whisper on CPU).
 ASR_THREADS = max(1, int(os.environ.get("CLEANCUT_ASR_THREADS", "0")) or min(8, os.cpu_count() or 4))
 

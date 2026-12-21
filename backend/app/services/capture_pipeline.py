@@ -134,7 +134,7 @@ def _auto_start_transcription(session_id: str, source_version_id: str) -> None:
         return
     with db_module.SessionLocal() as db:
         job = TranscriptionJob(session_id=session_id, source_version_id=source_version_id,
-                               model=config.ASR_MODEL, requested_language="auto")
+                               model=transcription.model_for(), requested_language="auto")
         db.add(job)
         db.commit()
         job_id = job.id

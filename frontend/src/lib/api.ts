@@ -321,6 +321,12 @@ export const api = {
       method: 'POST', body: JSON.stringify({ language }),
     })
   },
+  getTranscriptionSettings() {
+    return request<TranscriptionSettings>('/api/settings/transcription')
+  },
+  saveTranscriptionSettings(quality: TranscriptionQuality) {
+    return request<TranscriptionSettings>('/api/settings/transcription', { method: 'PUT', body: JSON.stringify({ quality }) })
+  },
   getLatestTranscription(id: string) {
     return requestOrNull<TranscriptionJob>(`/api/sessions/${id}/transcription`)
   },
@@ -355,4 +361,12 @@ export const api = {
   getTranscript(id: string) {
     return request<TranscriptToken[]>(`/api/sessions/${id}/transcript`)
   },
+}
+
+export type TranscriptionQuality = 'fast' | 'accurate'
+export interface TranscriptionSettings {
+  quality: TranscriptionQuality
+  fastModel: string
+  accurateModel: string
+  accurateModelReady: boolean
 }

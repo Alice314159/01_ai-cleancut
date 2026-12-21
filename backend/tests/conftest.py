@@ -44,6 +44,7 @@ def isolated_backend(tmp_path, monkeypatch):
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
     monkeypatch.setattr(config_module, "AUDIO_DIR", audio_dir)
+    monkeypatch.setattr(config_module, "SETTINGS_PATH", tmp_path / "settings.json")
 
     # on_capture_stop 终态化成功后会自动排队一次真实转写（见 capture_pipeline.py）。
     # 这里的机器已经装了 faster-whisper（本次开发环境的一部分），如果不关掉，几乎

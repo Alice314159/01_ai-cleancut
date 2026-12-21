@@ -85,6 +85,30 @@ def get_model(model_name: str, model_dir: str, offline: bool):
                         download_root=model_dir, local_files_only=offline)
 
 
+def model_for(quality: str | None = None) -> str:
+    """Model name for a transcription quality; None means the saved preference."""
+    from app.services import app_settings
+    quality = quality or app_settings.transcription_quality()
+    return config.ASR_ACCURATE_MODEL if quality == "accurate" else config.ASR_MODEL
+
+
+def model_cached(model_name: str) -> bool:
+    """True when the model is a local folder or was already downloaded to the model cache."""
+    if Path(model_name).is_dir():
+        return True
+    return any(Path(config.ASR_MODEL_DIR).glob(f"models--*--faster-whisper-{model_name}"))
+
+
+def load_model(model_name: str):
+    try:
+        return get_model(model_name, str(config.ASR_MODEL_DIR), config.ASR_LOCAL_FILES_ONLY)
+    except Exception as exc:
+        if not model_cached(model_name):
+            raise RuntimeError(f"无法加载转写模型 {model_name}：首次使用需要联网下载，"
+                               f"可运行 python scripts/prepare_asr.py --accurate 提前下载") from exc
+        raise
+
+
 def source_for_session(db, session_id: str):
     role = db.query(RoleAssignment).filter_by(session_id=session_id, role="ASR_SOURCE").first()
     source = db.get(AudioVersion, role.audio_version_id) if role else None
@@ -135,7 +159,7 @@ def run_transcription(job_id: str) -> None:
             duration_ms = session.total_duration_ms
             job.status = "LOADING_MODEL"
             db.commit()
-            model = get_model(job.model, str(config.ASR_MODEL_DIR), config.ASR_LOCAL_FILES_ONLY)
+            model = load_model(job.model)
             job.status = "TRANSCRIBING"
             db.commit()
             segments, info = model.transcribe(

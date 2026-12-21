@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session
 from app import config
 from app.db import get_db
 from app.models import RecordingSession, TranscriptionJob
-from app.schemas.transcription import CreateTranscriptionIn, TranscriptionJobOut
-from app.services import transcription
+from app.schemas.transcription import (
+    CreateTranscriptionIn, TranscriptionJobOut, TranscriptionSettingsIn, TranscriptionSettingsOut,
+)
+from app.services import app_settings, transcription
 
 router = APIRouter(prefix="/api/sessions/{session_id}/transcription", tags=["transcription"])
 _tasks: set[asyncio.Task] = set()
@@ -32,7 +34,7 @@ async def start_transcription(session_id: str, body: CreateTranscriptionIn, db: 
     if not transcription.dependency_available():
         raise HTTPException(status_code=503, detail="未安装本机转写依赖，请在后端环境执行 pip install -r requirements-asr.txt 后重试")
     job = TranscriptionJob(session_id=session_id, source_version_id=source.id,
-                           model=config.ASR_MODEL, requested_language=body.language)
+                           model=transcription.model_for(body.quality), requested_language=body.language)
     db.add(job)
     db.commit()
     db.refresh(job)
@@ -56,3 +58,23 @@ def get_transcription(session_id: str, job_id: str, db: Session = Depends(get_db
     if job is None or job.session_id != session_id:
         raise HTTPException(status_code=404, detail="transcription not found")
     return job
+
+
+settings_router = APIRouter(prefix="/api/settings/transcription", tags=["settings"])
+
+
+def _settings_out() -> TranscriptionSettingsOut:
+    return TranscriptionSettingsOut(quality=app_settings.transcription_quality(), fast_model=config.ASR_MODEL,
+                                    accurate_model=config.ASR_ACCURATE_MODEL,
+                                    accurate_model_ready=transcription.model_cached(config.ASR_ACCURATE_MODEL))
+
+
+@settings_router.get("", response_model=TranscriptionSettingsOut)
+def read_transcription_settings():
+    return _settings_out()
+
+
+@settings_router.put("", response_model=TranscriptionSettingsOut)
+def save_transcription_settings(body: TranscriptionSettingsIn):
+    app_settings.set_transcription_quality(body.quality)
+    return _settings_out()

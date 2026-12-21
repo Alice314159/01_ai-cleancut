@@ -40,6 +40,7 @@ app.include_router(sessions.router)
 app.include_router(enhancement.router)
 app.include_router(review.router)
 app.include_router(transcription.router)
+app.include_router(transcription.settings_router)
 app.include_router(recording_ws.router)
 
 
