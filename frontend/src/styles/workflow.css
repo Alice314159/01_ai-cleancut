@@ -563,7 +563,7 @@ input, select { accent-color: var(--primary); }
 .review-workspace--guided .review-tools-column { display:block; position:static; inset:auto; max-height:none; overflow:visible; padding:0; transform:none; visibility:visible; background:none; border:0; }
 .review-workspace--guided .review-tools-column > .card { margin-bottom:16px; }
 .review-step--edit #review-output,.review-step--edit #review-decisions,.review-step--edit #review-decisions-empty,
-.review-step--decisions .review-transcript-column,.review-step--decisions #review-output,.review-step--decisions #review-advanced,
+.review-step--decisions #review-output,.review-step--decisions #review-advanced,.review-step--decisions .review-next-action,
 .review-step--export .review-transcript-column,.review-step--export #review-decisions,.review-step--export #review-decisions-empty,.review-step--export #review-advanced { display:none; }
 .review-step-footer { display:flex; justify-content:flex-end; margin-top:24px; padding-top:16px; border-top:1px solid var(--hairline); }
 .review-transcript-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--hairline-soft); }
@@ -670,3 +670,14 @@ input, select { accent-color: var(--primary); }
 }
 .review-step-navigation { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px; }
 .review-step-navigation span { color:var(--text-faint); font-size:var(--step--1); }
+
+/* Step 2 keeps the full transcript: beside the suggestions on wide screens, opened on demand on narrow ones. */
+.review-article-toggle { display:none; width:100%; margin-bottom:12px; }
+@media (min-width: 1000px) {
+  .review-workspace--guided.review-step--decisions { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(360px,.9fr); gap:20px; align-items:start; }
+  .review-step--decisions .review-transcript-column { position:sticky; top:12px; }
+}
+@media (max-width: 999px) {
+  .review-step--decisions .review-article-toggle { display:block; }
+  .review-step--decisions:not(.review-article-open) .review-transcript-column { display:none; }
+}
