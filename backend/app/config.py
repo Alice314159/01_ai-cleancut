@@ -24,6 +24,8 @@ AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 ASR_MODEL = os.environ.get("CLEANCUT_ASR_MODEL", "base")
 ASR_MODEL_DIR = Path(os.environ.get("CLEANCUT_ASR_MODEL_DIR", str(DATA_DIR / "models")))
 ASR_LOCAL_FILES_ONLY = os.environ.get("CLEANCUT_ASR_OFFLINE", "0") == "1"
+# CPU threads for transcription: all cores up to 8 (more gives little for whisper on CPU).
+ASR_THREADS = max(1, int(os.environ.get("CLEANCUT_ASR_THREADS", "0")) or min(8, os.cpu_count() or 4))
 
 # Desktop imports: stream uploads to disk; no fixed ten-minute duration limit.
 MAX_IMPORT_BYTES = max(1, int(os.environ.get("CLEANCUT_MAX_IMPORT_MB", "4096"))) * 1024 * 1024

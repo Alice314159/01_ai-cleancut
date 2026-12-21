@@ -13,6 +13,7 @@ import { api } from '../lib/api'
 import { tc } from '../lib/format'
 import type { VoiceJob, VoiceModel } from '../types/api'
 import type { RetakeTarget } from './RetakeDialog'
+import { pollDelay } from '../lib/pollDelay'
 
 /** The engine the user picked last; a saved voice keeps its reference but does not switch the engine. */
 const LAST_MODEL_KEY = 'cleancut.voiceModel'
@@ -188,7 +189,7 @@ function VoiceGenerationForm({ sessionId, target, onClose, onSaved, onEditCandid
           setModelId((current) => catalog.some((item) => item.id === current) ? current : catalog[0]?.id ?? current)
         }
       } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : '模型列表加载失败') }
-      finally { inFlight = false; if (alive.current) timer = window.setTimeout(load, 1500) }
+      finally { inFlight = false; if (alive.current) timer = window.setTimeout(load, pollDelay(1500)) }
     }
     void load()
     return () => { alive.current = false; window.clearTimeout(timer) }

@@ -16,14 +16,20 @@ def candidates(tokens, duration_ms):
     """All review suggestions in time order: literal repeats and fillers first, then
     re-read clauses that do not overlap them."""
     literal = list(_literal_candidates(tokens, duration_ms))
+    repeats = [c for c in literal if c['action'] == 'DELETE_REPETITION']
     retakes = [c for c in _retake_candidates(tokens, duration_ms)
-               if not any(c['start_ms'] < o['end_ms'] and o['start_ms'] < c['end_ms'] for o in literal)]
+               if not any(c['start_ms'] < o['end_ms'] and o['start_ms'] < c['end_ms'] for o in repeats)]
+    # A filler inside a re-read take is removed with that take; one suggestion, not two.
+    literal = [c for c in literal if c['action'] != 'DELETE_FILLER' or not any(
+        r['start_ms'] <= c['start_ms'] and c['end_ms'] <= r['end_ms'] for r in retakes)]
+    retakes = [c for c in retakes if not any(c['start_ms'] < o['end_ms'] and o['start_ms'] < c['end_ms'] for o in literal)]
     return sorted(literal + retakes, key=lambda c: c['start_ms'])
 
 
 # Clause boundaries: punctuation restored from the segment text, or a clear pause.
 _CLAUSE_END = set('，。！？；：,.!?;:…')
-_CLAUSE_PAUSE_MS = 700
+# 400 ms: a re-read usually starts after a short breath, often with no comma in the transcript.
+_CLAUSE_PAUSE_MS = 400
 # Re-read detection limits. The second take must start soon after the first one.
 RETAKE_MAX_GAP_MS = 3000
 RETAKE_MAX_SPAN_MS = 15000
@@ -32,6 +38,16 @@ RETAKE_FULL_MIN_CHARS = 4
 RETAKE_SIMILARITY = 0.8
 # Leave a short natural pause before the kept take instead of butting it against earlier speech.
 RETAKE_KEEP_PAUSE_MS = 150
+
+
+# Hesitation sounds, including the homophones faster-whisper writes for them.
+_FILLER_CHARS = set('嗯恩唔呃额啊哦噢')
+_FILLER_WORDS = {'um', 'uh', 'erm', 'ah', 'hmm', 'mm'}
+RETAKE_MAX_FILLERS_BETWEEN = 2
+
+
+def _is_filler(text):
+    return not text or text in _FILLER_WORDS or all(c in _FILLER_CHARS for c in text)
 
 
 def _clauses(tokens):
@@ -70,7 +86,13 @@ def _retake_candidates(tokens, duration_ms):
     if any(t.end_ms is None or not 0 <= t.start_ms < t.end_ms <= duration_ms for t in tokens):
         return
     clauses = _clauses(tokens)
-    for (a0, a1, first), (b0, b1, second) in zip(clauses, clauses[1:]):
+    content = [c for c in clauses if not _is_filler(c[2])]
+    for (a0, a1, first), (b0, b1, second) in zip(content, content[1:]):
+        # Filler clauses between the takes ("我们今天来讲，嗯，我们今天来讲一下") are skipped
+        # when pairing and removed together with the first take.
+        between = [c for c in clauses if a1 < c[0] < b0]
+        if len(between) > RETAKE_MAX_FILLERS_BETWEEN:
+            continue
         gap = tokens[b0].start_ms - tokens[a1].end_ms
         if not 0 <= gap <= RETAKE_MAX_GAP_MS or tokens[b1].end_ms - tokens[a0].start_ms > RETAKE_MAX_SPAN_MS:
             continue

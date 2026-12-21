@@ -3,6 +3,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { api } from '../lib/api'
 import type { RenderTranscript } from '../types/api'
 import { tc } from '../lib/format'
+import { pollDelay } from '../lib/pollDelay'
 
 export function RenderTranscriptPanel({ sessionId, versionId, audioRef, stale }: {
   sessionId: string; versionId: string; audioRef: RefObject<HTMLAudioElement>; stale: boolean
@@ -27,7 +28,7 @@ export function RenderTranscriptPanel({ sessionId, versionId, audioRef, stale }:
         if (cancelled) return
         setError(e instanceof Error ? e.message : '成片转写状态读取失败，正在重试')
       }
-      timer = window.setTimeout(poll, 1000)
+      timer = window.setTimeout(poll, pollDelay(1000))
     }
     void poll()
     return () => { cancelled = true; window.clearTimeout(timer) }

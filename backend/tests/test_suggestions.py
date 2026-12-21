@@ -145,3 +145,25 @@ def test_different_clauses_are_not_rereads(clauses):
 def test_reread_needs_takes_close_together():
     tokens = timed(('我们今天来讲一下剪辑。', 2000), ('我们今天来讲一下剪辑。', 2000), gap=suggestions.RETAKE_MAX_GAP_MS + 1)
     assert suggestions.candidates(tokens, 12000) == []
+
+
+def test_reread_after_a_filler_removes_the_filler_too():
+    tokens = timed(('我们今天来讲，', 1200), ('嗯，', 300), ('我们今天来讲一下剪辑。', 2000))
+    result = suggestions.candidates(tokens, 6000)
+    rereads = [c for c in result if '重读' in c['reason']]
+    assert len(rereads) == 1
+    kept_start = tokens[2].start_ms
+    assert rereads[0]['start_ms'] == 0
+    assert rereads[0]['end_ms'] == kept_start - suggestions.RETAKE_KEEP_PAUSE_MS  # the 嗯 goes too
+
+
+def test_reread_without_punctuation_after_a_short_breath():
+    # No comma between the takes, only a 450 ms breath.
+    tokens = timed(('我们今天讲', 1000), ('我们今天来讲一下剪辑', 2000), gap=450)
+    result = suggestions.candidates(tokens, 5000)
+    assert [c['start_ms'] for c in result if '重读' in c['reason']] == [0]
+
+
+def test_too_many_clauses_between_are_not_paired():
+    tokens = timed(('我们今天来讲，', 1200), ('嗯，', 300), ('呃，', 300), ('啊，', 300), ('我们今天来讲一下剪辑。', 2000), gap=200)
+    assert not [c for c in suggestions.candidates(tokens, 8000) if '重读' in c['reason']]

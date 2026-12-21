@@ -81,7 +81,7 @@ def dependency_available() -> bool:
 def get_model(model_name: str, model_dir: str, offline: bool):
     from faster_whisper import WhisperModel
 
-    return WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4,
+    return WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=config.ASR_THREADS,
                         download_root=model_dir, local_files_only=offline)
 
 

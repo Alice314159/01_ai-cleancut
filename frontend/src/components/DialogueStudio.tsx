@@ -10,6 +10,7 @@ import { DocumentImport } from './DocumentImport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import type { DialogueJob, DialoguePlan, RoleVoice, VoiceJob, VoiceModel } from '../types/api'
+import { pollDelay } from '../lib/pollDelay'
 
 const EXAMPLE = '旁白：第一次走进教室，我有点紧张。\n老师：今天，请大家介绍身边的同学。\n我：[停顿:500ms]等等，不是介绍自己吗？'
 const defaultRole = (): RoleVoice => ({ model: 'index-tts-2.5', reference_text: '', language: 'auto', style: '', speed: 1, emotion_strength: .6 })
@@ -89,7 +90,7 @@ function DialogueForm({sessionId,onEditCandidate,savedDraft,showResults=false}:{
           }
         }
       } catch (e) { if (!cancelled) setError(e instanceof Error ? e.message : '多人配音状态加载失败') }
-      if (!cancelled) timer = window.setTimeout(poll, 1500)
+      if (!cancelled) timer = window.setTimeout(poll, pollDelay(1500))
     }
     void poll()
     return () => { cancelled = true; window.clearTimeout(timer) }

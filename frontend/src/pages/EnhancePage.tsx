@@ -6,6 +6,7 @@ import { WarningList } from '../components/WarningList'
 import { CONTENT_TYPE_LABEL, GRADE_LABEL, db } from '../lib/format'
 import { api } from '../lib/api'
 import type { AudioQualityReport, AudioVersion, EnhancementJob, RoleAssignment } from '../types/api'
+import { pollDelay } from '../lib/pollDelay'
 
 const MODES: { key: 'auto' | 'conservative' | 'aggressive'; label: string; note: string }[] = [
   { key: 'conservative', label: '轻度', note: '保守，优先自然度' },
@@ -57,7 +58,7 @@ export function EnhancePage({
           setQualityPending(false)
           setError('音频分析失败，无法生成质量报告。请重新录制或重新导入音频。')
         } else if (session.captureStatus !== 'IDLE' && session.liveAnalysisStatus !== 'FINALIZED') {
-          timer = window.setTimeout(load, 800)
+          timer = window.setTimeout(load, pollDelay(800))
         } else {
           setQualityPending(false)
         }
@@ -92,7 +93,7 @@ export function EnhancePage({
         if (cancelled) return
         setError(e instanceof Error ? e.message : '进度查询失败，正在重试')
       }
-      if (!cancelled) timer = window.setTimeout(poll, 800)
+      if (!cancelled) timer = window.setTimeout(poll, pollDelay(800))
     }
     timer = window.setTimeout(poll, 800)
     return () => { cancelled = true; window.clearTimeout(timer) }

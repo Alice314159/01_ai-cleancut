@@ -18,6 +18,7 @@ import { TimebaseStrip } from '../components/TimebaseStrip'
 import { ReviewAudioPlayer } from '../components/ReviewAudioPlayer'
 import { ReviewDeliveryCard } from '../components/ReviewDeliveryCard'
 import { DecisionRow } from '../components/DecisionRow'
+import { pollDelay } from '../lib/pollDelay'
 
 const FALLBACK_WAVE = mockEnvelope(190, 19)
 
@@ -116,7 +117,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
         const detail = await loadAll()
         if (cancelled) return
         if (detail.captureStatus !== 'IDLE' && !['FINALIZED', 'FAILED'].includes(detail.liveAnalysisStatus)) {
-          timer = window.setTimeout(load, 800)
+          timer = window.setTimeout(load, pollDelay(800))
         } else if (detail.liveAnalysisStatus === 'FINALIZED') {
           const wave = await api.getWaveform(sessionId, 190)
           if (!cancelled) setWaveform(wave?.envelope ?? null)
@@ -211,7 +212,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : '转写进度读取失败，正在重试')
       }
-      if (!cancelled) timer = window.setTimeout(poll, 600)
+      if (!cancelled) timer = window.setTimeout(poll, pollDelay(600))
     }
     timer = window.setTimeout(poll, 300)
     return () => { cancelled = true; window.clearTimeout(timer) }
