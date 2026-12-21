@@ -10,7 +10,7 @@ import { Card } from '../components/Bits'
 import { WarningList } from '../components/WarningList'
 import { WaveformRibbon } from '../components/WaveformRibbon'
 import { envelope as mockEnvelope } from '../mock/data'
-import { dur, parseTc, tc } from '../lib/format'
+import { dur, lineClock, parseTc, tc } from '../lib/format'
 import { api, API_BASE, DecisionConflictError, type SessionDetail, type EditHistoryStatus } from '../lib/api'
 import type { AudioVersion, EditDecision, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
 import type { RoleAssignment } from '../types/api'
@@ -816,7 +816,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
 
             {asrRunning && asrJob && <LiveTranscript job={asrJob} />}
             <div className="transcript" hidden={asrRunning}>
-              {transcriptParagraphs.map((paragraph) => <p className="transcript-paragraph" key={paragraph[0].token.id}>{paragraph.map(({ token, index }) => {
+              {transcriptParagraphs.map((paragraph) => <p className="transcript-paragraph transcript-line" key={paragraph[0].token.id}><time className="transcript-line__time" dateTime={`PT${(paragraph[0].token.startMs / 1000).toFixed(3)}S`} title={tc(paragraph[0].token.startMs)}>{lineClock(paragraph[0].token.startMs)}</time>{paragraph.map(({ token, index }) => {
                 const prev = transcript[index - 1]
                 const gapMs = prev?.jobId && prev.endMs != null && token.jobId && token.endMs != null
                   ? token.startMs - prev.endMs : 0
