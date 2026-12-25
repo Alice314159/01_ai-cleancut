@@ -10,7 +10,7 @@ import { Card } from '../components/Bits'
 import { WarningList } from '../components/WarningList'
 import { WaveformRibbon } from '../components/WaveformRibbon'
 import { envelope as mockEnvelope } from '../mock/data'
-import { dur, parseTc, tc } from '../lib/format'
+import { dur, lineClock, parseTc, tc } from '../lib/format'
 import { api, API_BASE, DecisionConflictError, type SessionDetail, type EditHistoryStatus } from '../lib/api'
 import type { AudioVersion, EditDecision, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
 import type { RoleAssignment } from '../types/api'
@@ -81,6 +81,8 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
   const manualEndInputRef = useRef<HTMLInputElement | null>(null)
   const [wordSelection, setWordSelection] = useState<{ startMs: number; endMs: number } | null>(null)
   const [reviewStep, setReviewStep] = useState<'edit' | 'decisions' | 'export'>(initialStep)
+  // Narrow screens: the full transcript next to the suggestions is opened on demand.
+  const [articleOpen, setArticleOpen] = useState(false)
   const [extrasOpen,setExtrasOpen]=useState(false)
   const [expandedDecisions, setExpandedDecisions] = useState<Set<string>>(new Set())
   const didAutoExpandDecisionRef = useRef(false)
@@ -774,7 +776,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
           window.requestAnimationFrame(() => document.getElementById(`tok-${token.id}`)?.scrollIntoView({behavior:'smooth',block:'center'}))
         }}>⌖</button>}</div></div>}
       </section>
-      <div className={`review-workspace review-workspace--guided review-step--${reviewStep}`}>
+      <div className={`review-workspace review-workspace--guided review-step--${reviewStep}${articleOpen ? ' review-article-open' : ''}`}>
         <div className="review-transcript-column">
           <Card id="review-transcript" title={uiText("转写文本")}>
             <div className="review-transcript-toolbar">
@@ -816,7 +818,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
 
             {asrRunning && asrJob && <LiveTranscript job={asrJob} />}
             <div className="transcript" hidden={asrRunning}>
-              {transcriptParagraphs.map((paragraph) => <p className="transcript-paragraph" key={paragraph[0].token.id}>{paragraph.map(({ token, index }) => {
+              {transcriptParagraphs.map((paragraph) => <p className="transcript-paragraph transcript-line" key={paragraph[0].token.id}><time className="transcript-line__time" dateTime={`PT${(paragraph[0].token.startMs / 1000).toFixed(3)}S`} title={tc(paragraph[0].token.startMs)}>{lineClock(paragraph[0].token.startMs)}</time>{paragraph.map(({ token, index }) => {
                 const prev = transcript[index - 1]
                 const gapMs = prev?.jobId && prev.endMs != null && token.jobId && token.endMs != null
                   ? token.startMs - prev.endMs : 0
@@ -864,11 +866,12 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
                       <button id={`tok-${token.id}`} className={`transcript-word${replaced ? ' tok--replaced' : ''}${cut ? ' tok--cut' : ''}${pendingCut ? ' tok--pending-cut' : ''}${pendingRepeat ? ' tok--pending-repeat' : ''}${tokenSelected ? ' tok--selected' : ''}${tokenUndoSelected ? ' tok--undo-selected' : ''}${tokenLinked ? ' tok--linked' : ''}${tokenSentencePlaying ? ' tok--sentence-playing' : ''}${tokenPlaying ? ' tok--playing' : ''}`} disabled={busy || asrRunning}
                         title={uiText("点击选择；拖动扩选")}
                         aria-label={uiText("{0} – {1}{2}{3}", [tc(token.startMs), tc(token.endMs), pendingCut ? ' · 有待确认的删除建议' : '', replaced ? ' · 此处已应用重录，文字仍为原录音' : ''])}
-                        onPointerDown={(event) => startWordDrag(token, event)}
+                        onPointerDown={(event) => { if (!(reviewStep === 'decisions' && tokenDecision)) startWordDrag(token, event) }}
                         onPointerEnter={() => dragOverWord(token)}
                         onMouseEnter={() => { if (tokenDecision) setHoveredDecisionId(tokenDecision.id) }}
                         onMouseLeave={() => setHoveredDecisionId((id) => (id === tokenDecision?.id ? null : id))}
-                        onClick={() => clickWord(token)}>{token.text}</button>
+                        // While confirming, a highlighted word opens its suggestion instead of starting a selection.
+                        onClick={() => reviewStep === 'decisions' && tokenDecision ? jumpToDecision(tokenDecision.id) : clickWord(token)}>{token.text}</button>
                         {acceptedCutDecision&&<button type="button" className="transcript-token-undo" aria-label={uiText("撤销此处删除")} title={uiText("撤销此处删除")} disabled={busy||asrRunning} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.preventDefault();event.stopPropagation();void undoCutAtToken(acceptedCutDecision)}}>↶</button>}
                       </span>
                     ) : <span>{token.text}</span>}
@@ -905,6 +908,7 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
           </Card>
         </div>
         <aside id="review-tools-panel" className="review-tools-column" aria-label={uiText("复核操作")}>
+          {reviewStep === 'decisions' && transcript.length > 0 && <button type="button" className="btn review-article-toggle" aria-expanded={articleOpen} aria-controls="review-transcript" onClick={() => setArticleOpen(open => !open)}>{articleOpen ? uiText("收起完整文章") : uiText("查看完整文章")}</button>}
       <section id="review-output" tabIndex={-1} className="review-output-panel" aria-labelledby="review-output-title" aria-busy={rendering}>
         <div className="review-output-panel__heading"><div><h2 id="review-output-title">{uiText("3 · 生成试听与导出")}</h2><p>{uiText("先生成最新成片，试听确认后下载音频或字幕。")}</p></div>{rendered && (rendered.stale?<button type="button" className="review-output-panel__state is-stale" disabled={busy||!ready||!!conflict} title={uiText("点击重新生成成片")} onClick={handleRender}>{rendering?uiText("生成中"):uiText("成片需要更新 · 点击重新生成")}</button>:<span className="review-output-panel__state">{uiText("成片已就绪")}</span>)}</div>
         {pending.length>0&&<p className="review-pending-note" role="status">{uiText("仍有 {0} 条建议未确认；当前预览和生成只使用已确认的剪辑。",[pending.length])} <button type="button" className="btn btn--link" onClick={()=>goToSection('review-decisions')}>{uiText("去确认建议")}</button></p>}

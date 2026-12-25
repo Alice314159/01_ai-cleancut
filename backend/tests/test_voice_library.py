@@ -97,3 +97,56 @@ def test_failed_commit_removes_published_reference(isolated_backend, monkeypatch
     with isolated_backend() as db:
         assert db.query(VoiceProfile).count() == 0
     assert not list(voice_library.directory().glob('*.wav'))
+
+
+def test_saved_voice_can_be_deleted_with_its_recording(client):
+    import json
+    from app.routers.voice_library import directory
+    options = {'model': 'index-tts-2.5'}
+    voice = client.post('/api/voice-library', data={'name': '要删的声音', 'options': json.dumps(options)},
+                        files={'file': ('ref.wav', reference_wav_bytes())}).json()
+    kept = client.post('/api/voice-library', data={'name': '留下的声音', 'options': json.dumps(options)},
+                       files={'file': ('ref.wav', reference_wav_bytes())}).json()
+    recording = directory() / (voice['id'] + '.wav')
+    assert recording.is_file()
+    assert client.delete(f"/api/voice-library/{voice['id']}").status_code == 204
+    assert not recording.exists()
+    assert [v['id'] for v in client.get('/api/voice-library').json()] == [kept['id']]
+    assert client.get(f"/api/voice-library/{voice['id']}/audio").status_code == 404
+    assert client.delete(f"/api/voice-library/{voice['id']}").status_code == 404
+    # The name is free again.
+    again = client.post('/api/voice-library', data={'name': '要删的声音', 'options': json.dumps(options)},
+                        files={'file': ('ref.wav', reference_wav_bytes())})
+    assert again.status_code == 201
+
+
+def test_deleted_voice_cannot_start_new_generation(isolated_backend):
+    import pytest
+    from app.services import voice_generation
+    with isolated_backend() as db, pytest.raises(ValueError, match='已不存在'):
+        voice_generation.saved_reference(db, 'voice_missing')
+
+
+def test_saved_voice_properties_can_be_edited(client):
+    import json
+    options = {'model': 'index-tts-2.5', 'reference_text': '旧文字', 'language': 'zh', 'style': '自然', 'speed': 1.0, 'emotion_strength': .6}
+    voice = client.post('/api/voice-library', data={'name': '我的声音', 'options': json.dumps(options)},
+                        files={'file': ('ref.wav', reference_wav_bytes())}).json()
+    quality = voice['quality']
+    changed = client.patch(f"/api/voice-library/{voice['id']}", json={
+        'name': '我的声音 · 慢一点', 'options': {'reference_text': '新文字', 'speed': 0.9, 'style': '温和', 'language': 'auto'}})
+    assert changed.status_code == 200, changed.text
+    body = changed.json()
+    assert body['name'] == '我的声音 · 慢一点'
+    assert body['options']['reference_text'] == '新文字'
+    assert body['options']['speed'] == 0.9 and body['options']['style'] == '温和' and body['options']['language'] == 'auto'
+    assert body['options']['model'] == 'index-tts-2.5'      # untouched fields stay
+    assert body['quality'] == quality                       # same recording, same quality report
+    listed = client.get('/api/voice-library').json()[0]
+    assert listed['options']['speed'] == 0.9
+    # Values outside the allowed range are refused and nothing changes.
+    assert client.patch(f"/api/voice-library/{voice['id']}", json={'options': {'speed': 5}}).status_code == 422
+    assert client.get('/api/voice-library').json()[0]['options']['speed'] == 0.9
+    assert client.patch(f"/api/voice-library/{voice['id']}", json={'options': {'model': 'unknown'}}).status_code == 422
+    # Renaming alone still works as before.
+    assert client.patch(f"/api/voice-library/{voice['id']}", json={'name': '只改名字'}).json()['options']['speed'] == 0.9

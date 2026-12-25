@@ -280,3 +280,8 @@
   border-color: var(--sig-committed);
   color: var(--sig-committed);
 }
+
+/* Each transcript line starts with its time in the original recording. */
+/* Hanging indent keeps words inline (flex would drop the spaces between English words). */
+.transcript-line { padding-left:4.6em; text-indent:-4.6em; }
+.transcript-line__time { display:inline-block; width:3.8em; margin-right:0.8em; text-indent:0; pointer-events:none; font-family:var(--font-mono, ui-monospace, monospace); font-size:12px; line-height:inherit; color:var(--text-faint); user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums; }

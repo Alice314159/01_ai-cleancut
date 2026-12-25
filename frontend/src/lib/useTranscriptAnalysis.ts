@@ -6,6 +6,9 @@ export const PAUSE_THRESHOLD_MS = 400
 // 再退回用比词间停顿更长的停顿去近似"这句话说完了"。
 const SENTENCE_PAUSE_MS = 600
 const SENTENCE_END_RE = /[。！？.!?][”’"']?\s*$/
+/** Transcript lines: a very short sentence joins the next one; a long run without an ending is split. */
+export const LINE_MIN_CHARS = 8
+export const LINE_MAX_CHARS = 120
 
 export function useTranscriptAnalysis(transcript: TranscriptToken[], decisions: EditDecision[]) {
   const coveredBy = (startMs: number, endMs: number, accepted: boolean | null) =>
@@ -59,7 +62,8 @@ export function useTranscriptAnalysis(transcript: TranscriptToken[], decisions: 
     transcript.forEach((token, index) => {
       const previous = transcript[index - 1]
       const gap = previous?.endMs != null ? token.startMs - previous.endMs : 0
-      if (!paragraphs.length || gap >= 1500 || (length >= 120 && SENTENCE_END_RE.test(previous?.text ?? '')) || length >= 360) {
+      // One line per sentence (or per clear pause), so each line can show its start time.
+      if (!paragraphs.length || gap >= 1500 || (length >= LINE_MIN_CHARS && SENTENCE_END_RE.test(previous?.text ?? '')) || length >= LINE_MAX_CHARS) {
         paragraphs.push([]); length = 0
       }
       paragraphs[paragraphs.length - 1].push({ token, index })
