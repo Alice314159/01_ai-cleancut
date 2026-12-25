@@ -681,3 +681,5 @@ input, select { accent-color: var(--primary); }
   .review-step--decisions .review-article-toggle { display:block; }
   .review-step--decisions:not(.review-article-open) .review-transcript-column { display:none; }
 }
+.media-job-progress__row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.media-job-progress__cancel { min-height:30px; padding:4px 12px; font-size:13px; }

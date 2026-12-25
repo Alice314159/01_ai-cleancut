@@ -2,12 +2,13 @@ import type { MutableRefObject, SyntheticEvent } from 'react'
 import { uiText } from '../lib/i18n'
 import { api } from '../lib/api'
 import { tc } from '../lib/format'
-import type { RenderOutput } from '../types/api'
+import type { MediaJob, RenderOutput } from '../types/api'
+import { MediaJobProgress } from './MediaJobProgress'
 import { ReviewAudioPlayer } from './ReviewAudioPlayer'
 import { RenderTranscriptPanel } from './RenderTranscriptPanel'
 
 /** 复核页里的“最终成片”卡片：试听、片段来源和导出。状态都由 ReviewPage 持有。 */
-export function ReviewDeliveryCard({ rendered, sessionId, busy, canRender, rendering, fresh, isVideo, downloadMessage, masterAudioRef, onRender, onExportMaster, onPlay, announceDownload }: {
+export function ReviewDeliveryCard({ rendered, sessionId, busy, canRender, rendering, fresh, isVideo, downloadMessage, videoJob = null, videoNotice = '', cancellingVideo = false, masterAudioRef, onRender, onExportMaster, onExportVideo = () => {}, onCancelVideo = () => {}, onPlay, announceDownload }: {
   rendered: RenderOutput
   sessionId: string
   busy: boolean
@@ -18,9 +19,16 @@ export function ReviewDeliveryCard({ rendered, sessionId, busy, canRender, rende
   fresh: boolean
   isVideo: boolean
   downloadMessage: string
+  /** 正在导出的 MP4 任务；没有导出时为 null。 */
+  videoJob?: MediaJob | null
+  /** 导出被取消等提示。 */
+  videoNotice?: string
+  cancellingVideo?: boolean
   masterAudioRef: MutableRefObject<HTMLAudioElement | null>
   onRender: () => void
   onExportMaster: () => void
+  onExportVideo?: () => void
+  onCancelVideo?: () => void
   onPlay: (event: SyntheticEvent<HTMLAudioElement>) => void
   announceDownload: (message: string) => void
 }) {
@@ -38,9 +46,11 @@ export function ReviewDeliveryCard({ rendered, sessionId, busy, canRender, rende
             {rendered.stale&&<p className="review-export-actions__warning">{uiText("当前剪辑有改动，请重新生成后再导出最新成片。")}</p>}
             <div className="review-export-actions__buttons">
               <a className={`btn review-download-primary${rendered.stale?' is-stale':''}`} href={api.downloadUrl(sessionId, rendered.version.id)} onClick={()=>announceDownload(rendered.stale?"已开始下载上一次成片 WAV":"已开始下载成片 WAV")}><span aria-hidden="true">↓</span>{rendered.stale ? uiText("下载上一次成片 WAV") : uiText("下载成片 WAV")}</a>
-              {!rendered.hasReplacements && isVideo && <a className={`btn review-download-secondary${rendered.stale?' is-stale':''}`} href={`${api.downloadUrl(sessionId, rendered.version.id).split('/versions/')[0]}/render/${rendered.version.id}/video`} onClick={()=>announceDownload("已开始下载同步裁剪 MP4")}><span aria-hidden="true">↓</span>{uiText("同步裁剪并导出 MP4")}</a>}
+              {!rendered.hasReplacements && isVideo && <button type="button" className={`btn review-download-secondary${rendered.stale?' is-stale':''}`} disabled={!!videoJob || rendering} onClick={onExportVideo}><span aria-hidden="true">↓</span>{videoJob ? uiText("正在导出 MP4…") : uiText("同步裁剪并导出 MP4")}</button>}
               {!rendered.hasReplacements && <button className={`btn review-download-secondary${rendered.stale?' is-stale':''}`} disabled={busy} onClick={onExportMaster}><span aria-hidden="true">▤</span>{rendered.stale ? uiText("导出上一次成片 SRT") : uiText("导出成片 SRT")}</button>}
             </div>
+            {videoJob && <MediaJobProgress label="正在同步裁剪并导出 MP4" job={videoJob} cancelling={cancellingVideo} onCancel={onCancelVideo} />}
+            {!videoJob && videoNotice && <p className="review-download-feedback" role="status" aria-live="polite">{uiText(videoNotice)}</p>}
             {downloadMessage&&<p className="review-download-feedback" role="status" aria-live="polite">✓ {uiText(downloadMessage)}</p>}
           </section>
           {rendered.hasReplacements && <RenderTranscriptPanel key={rendered.version.id} sessionId={sessionId} versionId={rendered.version.id} audioRef={masterAudioRef} stale={rendered.stale} />}

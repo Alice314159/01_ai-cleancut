@@ -5,6 +5,7 @@ import tempfile
 import uuid
 from pathlib import Path
 from app import config
+from app.services import media_jobs
 from app.services.rendering import RenderInputError
 
 
@@ -29,7 +30,8 @@ def write_video(source: Path, audio: Path, destination: Path, timeline: list[dic
             filters.append(''.join(f'[v{i}]' for i in range(len(timeline))) + f'concat=n={len(timeline)}:v=1:a=0[outv]')
             graph = Path(temp) / 'filters.txt'
             graph.write_text(';\n'.join(filters), encoding='utf-8')
-            result = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', str(source), '-i', str(audio), '-filter_complex', ';'.join(filters), '-map', '[outv]', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(staged)], capture_output=True, timeout=config.MEDIA_PROCESS_TIMEOUT)
+            output_seconds = sum((p['source_end_frame'] - p['source_start_frame']) / p['sample_rate'] for p in timeline)
+            result = media_jobs.run_ffmpeg(['ffmpeg', '-v', 'error', '-nostdin', '-i', str(source), '-i', str(audio), '-filter_complex', ';'.join(filters), '-map', '[outv]', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(staged)], timeout=config.MEDIA_PROCESS_TIMEOUT, duration_seconds=output_seconds)
             if result.returncode:
                 raise RenderInputError('视频渲染失败：' + result.stderr.decode(errors='replace')[-500:])
         os.replace(staged, destination)

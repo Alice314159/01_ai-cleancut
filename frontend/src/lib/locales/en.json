@@ -1566,5 +1566,18 @@
   "声音设置已保存。": "Voice settings saved.",
   "保存失败，请重试": "Couldn’t save. Please try again.",
   "查看完整文章": "Show full transcript",
-  "收起完整文章": "Hide full transcript"
+  "收起完整文章": "Hide full transcript",
+  "正在生成剪辑音频": "Generating the edited audio",
+  "正在同步裁剪并导出 MP4": "Cutting and exporting the MP4",
+  "正在取消…": "Cancelling…",
+  "正在导出 MP4…": "Exporting MP4…",
+  "已取消，原有成片和文件都没有改动": "Cancelled. Your earlier output and files are unchanged.",
+  "已取消生成": "Generation cancelled",
+  "已取消导出": "Export cancelled",
+  "成片已生成，但没有读到结果，请刷新页面": "The edited audio was generated but couldn't be loaded. Please refresh the page.",
+  "取消失败，请重试": "Couldn't cancel. Please try again.",
+  "MP4 导出失败，请重试": "MP4 export failed. Please try again.",
+  "此素材正在生成成片或导出视频，请等待完成或先取消": "This material is already generating its edit or exporting video. Wait for it to finish or cancel it first.",
+  "任务不存在或已过期": "The job doesn't exist or has expired.",
+  "文件还没有准备好，或已经下载过": "The file isn't ready yet or was already downloaded."
 }

@@ -12,6 +12,7 @@ import type {
   EditDecision,
   EnhancementJob,
   RoleAssignment,
+  MediaJob,
   RenderOutput,
   TranscriptToken,
   TranscriptionJob,
@@ -288,6 +289,21 @@ export const api = {
   },
   render(id: string, smoothCuts = false) {
     return request<RenderOutput>(`/api/sessions/${id}/render`, { method: 'POST', body: JSON.stringify({ smoothCuts }) })
+  },
+  startRenderJob(id: string, smoothCuts = false) {
+    return request<MediaJob>(`/api/sessions/${id}/render-jobs`, { method: 'POST', body: JSON.stringify({ smoothCuts }) })
+  },
+  startVideoJob(id: string, versionId: string) {
+    return request<MediaJob>(`/api/sessions/${id}/render/${versionId}/video-jobs`, { method: 'POST' })
+  },
+  getMediaJob(id: string, jobId: string) {
+    return request<MediaJob>(`/api/sessions/${id}/media-jobs/${jobId}`)
+  },
+  cancelMediaJob(id: string, jobId: string) {
+    return request<MediaJob>(`/api/sessions/${id}/media-jobs/${jobId}/cancel`, { method: 'POST' })
+  },
+  mediaJobFileUrl(id: string, jobId: string) {
+    return `${API_BASE}/api/sessions/${id}/media-jobs/${jobId}/file`
   },
   getRender(id: string) {
     return requestOrNull<RenderOutput>(`/api/sessions/${id}/render`)

@@ -230,6 +230,18 @@ export interface TranscriptToken {
   cut?: boolean
 }
 
+/** 生成成片或导出 MP4 的后台任务。 */
+export interface MediaJob {
+  id: string
+  kind: 'render' | 'video'
+  status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  /** 0 到 1。 */
+  progress: number
+  message: string | null
+  versionId: string | null
+  fileReady: boolean
+}
+
 export interface RenderOutput {
   timeline?: { output_start_frame: number; output_end_frame: number; source_start_frame: number; source_end_frame: number; kind: 'original' | 'replacement'; sample_rate: number }[] | null
   transcriptionJob?: TranscriptionJob | null

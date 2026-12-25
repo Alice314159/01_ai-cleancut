@@ -12,7 +12,9 @@ import { WaveformRibbon } from '../components/WaveformRibbon'
 import { envelope as mockEnvelope } from '../mock/data'
 import { dur, lineClock, parseTc, tc } from '../lib/format'
 import { api, API_BASE, DecisionConflictError, type SessionDetail, type EditHistoryStatus } from '../lib/api'
-import type { AudioVersion, EditDecision, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
+import type { AudioVersion, EditDecision, MediaJob, RenderOutput, TranscriptionJob, TranscriptToken, Warning } from '../types/api'
+import { followMediaJob, startDownload } from '../lib/mediaJob'
+import { MediaJobProgress } from '../components/MediaJobProgress'
 import type { RoleAssignment } from '../types/api'
 import { TimebaseStrip } from '../components/TimebaseStrip'
 import { ReviewAudioPlayer } from '../components/ReviewAudioPlayer'
@@ -71,6 +73,12 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
   const [conflict, setConflict] = useState<{ current: EditDecision; intended: boolean | null } | null>(null)
   const [smoothCuts, setSmoothCuts] = useState(true)
   const [rendering, setRendering] = useState(false)
+  const [renderJob, setRenderJob] = useState<MediaJob | null>(null)
+  const [videoJob, setVideoJob] = useState<MediaJob | null>(null)
+  const videoExportingRef = useRef(false)
+  const [cancellingJobId, setCancellingJobId] = useState<string | null>(null)
+  const [renderNotice, setRenderNotice] = useState('')
+  const [videoNotice, setVideoNotice] = useState('')
   const [showDeliveryPulse,setShowDeliveryPulse]=useState(false)
   const [downloadMessage,setDownloadMessage]=useState('')
   const [loaded, setLoaded] = useState(false)
@@ -433,16 +441,47 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
     if (mode === 'generate') setVoiceTarget(target); else setRetake(target)
   }
 
-  const handleRender = () => perform(async () => {
-    setRendering(true)
+  const cancelMediaJob = async (job: MediaJob | null) => {
+    if (!job) return
+    setCancellingJobId(job.id)
     try {
-      setRendered(await api.render(sessionId, smoothCuts))
+      await api.cancelMediaJob(sessionId, job.id)
+    } catch (e) {
+      setCancellingJobId(null)
+      setError(e instanceof Error ? e.message : '取消失败，请重试')
+    }
+  }
+
+  const handleRender = () => perform(async () => {
+    setRendering(true); setRenderJob(null); setRenderNotice('')
+    try {
+      const job = await followMediaJob(sessionId, await api.startRenderJob(sessionId, smoothCuts), setRenderJob)
+      if (job.status === 'CANCELLED') { setRenderNotice(job.message || '已取消生成'); return }
+      const output = await api.getRender(sessionId)
+      if (!output) throw new Error('成片已生成，但没有读到结果，请刷新页面')
+      setRendered(output)
       setShowDeliveryPulse(true)
       window.setTimeout(()=>setShowDeliveryPulse(false),1800)
       setReviewStep('export')
       onDataChange()
-    } finally { setRendering(false) }
+    } finally { setRendering(false); setRenderJob(null); setCancellingJobId(null) }
   })
+
+  const handleExportVideo = async () => {
+    if (!rendered || videoExportingRef.current) return
+    videoExportingRef.current = true
+    setVideoNotice(''); setError(null)
+    try {
+      const job = await followMediaJob(sessionId, await api.startVideoJob(sessionId, rendered.version.id), setVideoJob)
+      if (job.status === 'CANCELLED') { setVideoNotice(job.message || '已取消导出'); return }
+      startDownload(api.mediaJobFileUrl(sessionId, job.id))
+      announceDownload('已开始下载同步裁剪 MP4')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'MP4 导出失败，请重试')
+    } finally {
+      videoExportingRef.current = false; setVideoJob(null); setCancellingJobId(null)
+    }
+  }
 
   const announceDownload=(message:string)=>{
     setDownloadMessage(message)
@@ -917,14 +956,15 @@ export function ReviewPage({ sessionId, onDataChange, onEnhance, initialStep = '
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" checked={smoothCuts} disabled={busy} onChange={(event) => setSmoothCuts(event.target.checked)} />{uiText("平滑剪辑")}</label>
           {/* 成片已是最新时，主操作是下方的试听和下载，这里降为次要的“重新生成” */}
-          <button className={rendered && !rendered.stale && !rendering ? 'btn' : 'btn btn--primary'} disabled={busy || !ready || !!conflict} onClick={handleRender}>
+          <button className={rendered && !rendered.stale && !rendering ? 'btn' : 'btn btn--primary'} disabled={busy || !ready || !!conflict || !!videoJob} onClick={handleRender}>
             {rendering ? uiText("渲染中…") : rendered && !rendered.stale ? uiText("重新生成") : uiText("生成剪辑音频")}
           </button>
         </div>
-        {rendering && <div className="review-render-progress" role="status" aria-live="polite"><span>{uiText("正在生成剪辑音频 · 正在拼接并校验成片…")}</span><progress aria-label={uiText("成片生成进度")}/></div>}
+        {rendering && <MediaJobProgress label="正在生成剪辑音频" job={renderJob} cancelling={!!renderJob && cancellingJobId === renderJob.id} onCancel={() => void cancelMediaJob(renderJob)} />}
+        {!rendering && renderNotice && <p className="review-download-feedback" role="status" aria-live="polite">{uiText(renderNotice)}</p>}
         {pending.length > 0 && <button className="review-pending-pill" onClick={() => goToSection('review-decisions')}>{uiText("⚠ 待确认")}{pending.length}{uiText("条 · 去处理 →")}</button>}
 
-        {rendered && <ReviewDeliveryCard rendered={rendered} sessionId={sessionId} busy={busy} canRender={!!ready && !conflict} rendering={rendering} fresh={showDeliveryPulse} isVideo={isVideo} downloadMessage={downloadMessage} masterAudioRef={masterAudioRef} onRender={handleRender} onExportMaster={handleExportMaster} onPlay={pauseOtherReviewAudio} announceDownload={announceDownload} />}
+        {rendered && <ReviewDeliveryCard rendered={rendered} sessionId={sessionId} busy={busy} canRender={!!ready && !conflict} rendering={rendering} fresh={showDeliveryPulse} isVideo={isVideo} downloadMessage={downloadMessage} videoJob={videoJob} videoNotice={videoNotice} cancellingVideo={!!videoJob && cancellingJobId === videoJob.id} onExportVideo={() => void handleExportVideo()} onCancelVideo={() => void cancelMediaJob(videoJob)} masterAudioRef={masterAudioRef} onRender={handleRender} onExportMaster={handleExportMaster} onPlay={pauseOtherReviewAudio} announceDownload={announceDownload} />}
       </section>
 
         {decisions.length === 0 && <Card id="review-decisions-empty" title={uiText("2 · 暂无剪辑建议")}><p>{uiText("没有需要确认的自动建议。若文字剪辑无误，可以直接生成完整成片。")}</p><button className="btn" onClick={() => goToSection('review-transcript')}>{uiText("回到文字剪辑")}</button><button className="btn btn--primary" disabled={busy||!ready} onClick={proceedToOutput}>{uiText(outputActionLabel)}</button></Card>}

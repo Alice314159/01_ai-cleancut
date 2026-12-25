@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import AudioVersion, EditDecision, EnhancementJob, RecordingSession, RenderOutput, RoleAssignment
-from app.services import audio_cleanup, storage, transcript_export
+from app.services import audio_cleanup, media_jobs, storage, transcript_export
 
 DELETE_ACTIONS = {"DELETE_REPETITION", "DELETE_STUTTER", "DELETE_FILLER", "DELETE_SELECTION"}
 ACTIVE_JOBS = ["QUEUED", "PROCESSING", "QUALITY_CHECKING"]
@@ -179,9 +179,9 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
     with tempfile.TemporaryDirectory(prefix=".render-", dir=destination.parent) as temp:
         decoded = Path(temp) / "decoded.wav"
         try:
-            result = subprocess.run(
+            result = media_jobs.run_ffmpeg(
                 ["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-vn",
-                 "-c:a", "pcm_s16le", str(decoded)], capture_output=True, timeout=config.MEDIA_PROCESS_TIMEOUT,
+                 "-c:a", "pcm_s16le", str(decoded)], timeout=config.MEDIA_PROCESS_TIMEOUT, start=0.0, end=0.6,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RenderInputError("音频解码失败或超时，未生成导出版本") from exc
@@ -206,6 +206,7 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                 count = sum(end - start for start, end in retained)
                 if count == 0:
                     raise RenderInputError("不能删除全部音频，请至少保留一个片段")
+                written = 0
                 with wave.open(str(destination), "wb") as output:
                     output.setnchannels(audio.getnchannels())
                     output.setsampwidth(audio.getsampwidth())
@@ -233,6 +234,8 @@ def write_render(source: Path, destination: Path, cuts: list[tuple[int, int]], s
                                     data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             remaining -= block
+                            written += block
+                            media_jobs.report(0.6 + 0.35 * written / count)
                 return RenderedAudio(rate, count, round((frames - count) * 1000 / rate),
                                      timeline_for_pieces([(a, b, a, b, False) for a, b in retained], rate))
         except (wave.Error, EOFError) as exc:
@@ -381,6 +384,7 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                 output.setnchannels(channels)
                 output.setsampwidth(2)
                 output.setframerate(rate)
+                done = 0
                 for index, (path, start, end, *_) in enumerate(pieces):
                     with wave.open(str(path), 'rb') as audio:
                         audio.setpos(start)
@@ -402,5 +406,7 @@ def write_replacement_render(source, destination, cuts, replacements, smooth_cut
                                 data = np.rint(pcm * gain[:, None]).astype('<i2').tobytes()
                             output.writeframesraw(data)
                             offset += block
+                            done += block
+                            media_jobs.report(0.6 + 0.35 * done / count)
             return RenderedAudio(rate, count, round((frames - count) * 1000 / rate),
                                  timeline_for_pieces([piece[1:] for piece in pieces], rate))

@@ -8,6 +8,7 @@ from app.routers import (
     dialogue,
     documents,
     enhancement,
+    media_jobs,
     recording_ws,
     review,
     session_drafts,
@@ -39,6 +40,7 @@ app.include_router(voice_generation.router)
 app.include_router(sessions.router)
 app.include_router(enhancement.router)
 app.include_router(review.router)
+app.include_router(media_jobs.router)
 app.include_router(transcription.router)
 app.include_router(transcription.settings_router)
 app.include_router(recording_ws.router)
